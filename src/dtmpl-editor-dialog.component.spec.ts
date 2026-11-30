@@ -607,7 +607,7 @@ describe('DtmplEditorDialogComponent -- files visitors will not see', () => {
         });
 
         expect(toast.warning).toHaveBeenCalledOnceWith(
-            'Saved. Visitors will not see 2 files on this page: photo.jpg, plan.png', 'en.dtmpl');
+            "Saved. 2 files on this page are private, so visitors won't see them: photo.jpg, plan.png.", 'en.dtmpl');
         expect(toast.success).not.toHaveBeenCalled();
     });
 
