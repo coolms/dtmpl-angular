@@ -17,7 +17,12 @@ import { DocumentPreviewService } from './document-preview.service';
 const BINARY = 'https://api.test/vfs/binary';
 
 /** The dialog over stubs, opened on the node given; the editor surface and the previews are not rendered. */
-function configure(node: Record<string, unknown>, dialogs: { input: () => Promise<string | null> }, discard: () => boolean): void {
+function configure(
+    node: Record<string, unknown>,
+    dialogs: { input: () => Promise<string | null> },
+    discard: () => boolean,
+    toast: object = { success: (): void => {}, error: (): void => {} },
+): void {
     TestBed.configureTestingModule({
         imports: [HttpClientTestingModule, DtmplEditorDialogComponent, NgxsModule.forRoot([AppConfigState])],
         providers: [
@@ -25,7 +30,7 @@ function configure(node: Record<string, unknown>, dialogs: { input: () => Promis
             { provide: DialogRef, useValue: { close: (): void => {} } },
             { provide: NativeDialogService, useValue: dialogs },
             { provide: ConfirmDialogService, useValue: { confirmDiscard: () => of(discard()) } },
-            { provide: ToastService, useValue: { success: (): void => {}, error: (): void => {} } },
+            { provide: ToastService, useValue: toast },
             { provide: UnsavedChangesService, useValue: { watch: () => (): void => {} } },
             { provide: ErrorHandlerService, useValue: { humanize: () => 'refused' } },
             { provide: VfsWriteAccessService, useValue: { forNode: () => ({ writable: signal(true).asReadonly(), request: () => of(true) }) } },
@@ -562,5 +567,61 @@ describe('DtmplEditorDialogComponent -- a .ddoc saves over the version it read',
         doc.componentInstance.save();
         httpMock.expectNone(DDOC);
         httpMock.expectNone(COPY);
+    });
+});
+
+/**
+ * A page saved with files a visitor with no account may not read says so, naming them: the save answer lists
+ * them (`hiddenFromVisitors`), and the dialog warns instead of saying a plain "Saved". A save whose answer lists
+ * none, or a server that sends no list, says "Saved" as before.
+ */
+describe('DtmplEditorDialogComponent -- files visitors will not see', () => {
+    const PATH = '/pages/about.html/en.dtmpl';
+    const URL = 'https://api.test/vfs/content?path=%2Fpages%2Fabout.html%2Fen.dtmpl';
+    let httpMock: HttpTestingController;
+    let toast: { success: jasmine.Spy; error: jasmine.Spy; warning: jasmine.Spy };
+
+    beforeEach(() => {
+        toast = { success: jasmine.createSpy('success'), error: jasmine.createSpy('error'), warning: jasmine.createSpy('warning') };
+        configure({ id: 'n1', path: PATH, name: 'en.dtmpl', mimeType: 'text/x-dtmpl', permissions: { write: true } },
+            { input: () => Promise.resolve(null) }, () => true, toast);
+        httpMock = TestBed.inject(HttpTestingController);
+    });
+
+    afterEach(() => httpMock.verify());
+
+    function saveAnswered(answer: object): void {
+        const fixture = TestBed.createComponent(DtmplEditorDialogComponent);
+        fixture.detectChanges();
+        httpMock.expectOne(r => r.url === URL && r.method === 'GET').flush({ content: '<p>text</p>', contentHash: 'v1' });
+        fixture.detectChanges();
+        fixture.componentInstance.onContentChange('<p>text with a picture</p>');
+        fixture.componentInstance.save();
+        httpMock.expectOne(r => r.url === URL && r.method === 'PUT').flush(answer);
+    }
+
+    it('warns, naming the files, when the answer lists some', () => {
+        saveAnswered({
+            contentHash: 'v2',
+            hiddenFromVisitors: [{ reference: 'm-1', name: 'photo.jpg' }, { reference: '/media/private/plan.png', name: 'plan.png' }],
+        });
+
+        expect(toast.warning).toHaveBeenCalledOnceWith(
+            'Saved. Visitors will not see 2 files on this page: photo.jpg, plan.png', 'en.dtmpl');
+        expect(toast.success).not.toHaveBeenCalled();
+    });
+
+    it('the control: an empty list says Saved, and nothing else', () => {
+        saveAnswered({ contentHash: 'v2', hiddenFromVisitors: [] });
+
+        expect(toast.success).toHaveBeenCalledOnceWith('Saved', 'en.dtmpl');
+        expect(toast.warning).not.toHaveBeenCalled();
+    });
+
+    it('a server that sends no list says Saved, as before', () => {
+        saveAnswered({ contentHash: 'v2' });
+
+        expect(toast.success).toHaveBeenCalledOnceWith('Saved', 'en.dtmpl');
+        expect(toast.warning).not.toHaveBeenCalled();
     });
 });

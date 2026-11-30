@@ -40,6 +40,7 @@ import { DocumentPreviewService } from './document-preview.service';
 import { PdfViewerComponent } from '@coolms/pdf-angular';
 import { DdocFootnotesPanelComponent } from './ddoc-footnotes-panel.component';
 import { DTMPL_CONTENT_ADAPTER } from './dtmpl-content-adapter';
+import { HiddenFromVisitorsFile, hiddenFromVisitorsMessage, hiddenFromVisitorsOf } from './hidden-from-visitors';
 import {
     AppConfigState, CmsLoaderComponent, declaredTypeOf, ErrorHandlerService, refusalWords,
 } from '@coolms/core-angular';
@@ -1271,7 +1272,9 @@ export class DtmplEditorDialogComponent {
         const stored = this.dtmplAdapter?.toStorage(this.editorContent()) ?? this.editorContent();
         const headers = new HttpHeaders({ 'If-Match': `"${version}"` });
 
-        this.http.put<{ contentHash?: string | null }>(url, { content: stored }, { headers }).pipe(
+        // The answer names the files the saved body shows that a visitor with no account may not read
+        // (filled only when the file is a page visitors see).
+        this.http.put<{ contentHash?: string | null; hiddenFromVisitors?: readonly HiddenFromVisitorsFile[] }>(url, { content: stored }, { headers }).pipe(
             takeUntilDestroyed(this.destroyRef),
         ).subscribe({
             next: res => {
@@ -1282,7 +1285,12 @@ export class DtmplEditorDialogComponent {
                 }
                 this.dirty.set(false);
                 this.saving.set(false);
-                this.toast.success('Saved', this.fileName());
+                const warning = hiddenFromVisitorsMessage(hiddenFromVisitorsOf(res));
+                if (warning === null) {
+                    this.toast.success('Saved', this.fileName());
+                } else {
+                    this.toast.warning(`Saved. ${warning}`, this.fileName());
+                }
             },
             // A bare 'Save failed' hides the one thing the author needs. The
             // seeded templates under `.templates/` are mode 0444, so the real
