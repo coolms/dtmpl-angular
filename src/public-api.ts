@@ -1,8 +1,8 @@
 /**
  * The public surface of `@coolms/dtmpl-angular`.
  *
- * The dialog is what an application registers for the DTMPL formats --
- * `provideDtmplEditors()` does that -- and the rest is what a caller needs to
+ * The dialog is what an application registers for the DTMPL formats -
+ * `provideDtmplEditors()` does that - and the rest is what a caller needs to
  * read or build a native document without opening it: the mime, the section
  * join and split, the footnote references and the paper rules.
  */
