@@ -54,7 +54,7 @@ function configure(
  *
  * The editor reads the content and its version in one read, and every save names that version (If-Match). A file
  * saved by someone else since is refused (412), one deleted since is not made again (404), and the editor then says
- * so and offers Reload or Save as a copy -- it never retries on its own and never merges. Two people editing one
+ * so and offers Reload or Save as a copy - it never retries on its own and never merges. Two people editing one
  * file therefore never overwrite each other unseen, which is what the version is for.
  *
  * The server here is a fake that keeps one file the way the real one does: a save naming the current version is

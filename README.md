@@ -4,7 +4,7 @@ The CoolMS DTMPL editor for Angular: the dialog that edits `.dtmpl` and
 `.ddoc` sources over the CoolMS editor bridge, the native document format's
 sections and footnotes, and the paper and preview services around them.
 
-DTMPL is the platform's template language, and several modules edit it -- a
+DTMPL is the platform's template language, and several modules edit it - a
 page, a document template, a mail body, a form's confirmation. The editor for
 it belongs beside `@coolms/editor-angular` rather than inside any one of them.
 
@@ -38,7 +38,7 @@ the file manager opens it.
 ### The widget translation is the host's
 
 A `.dtmpl` body stores widgets as `{widget:media:UUID ...}` tokens, and what a
-token resolves to -- an asset, a link, a form, an image map -- is the hosting
+token resolves to - an asset, a link, a form, an image map - is the hosting
 application's business, not this package's. The dialog asks for a
 `ContentAdapter` through `DTMPL_CONTENT_ADAPTER` and renders without widget
 translation when nothing provides one:

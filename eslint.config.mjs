@@ -4,7 +4,7 @@
  *
  * Written with the move, not after it: these files were linted as
  * `src/app/shell/**` and `src/app/features/documents/**` until they left the
- * admin's `src/` tree, and nothing reports that departure -- an extraction
+ * admin's `src/` tree, and nothing reports that departure - an extraction
  * takes code OUT of a tool's configured scope silently, which is how
  * core-angular's 30 files once sat unchecked.
  *
@@ -14,7 +14,7 @@
  * byte-identical copy, which is what lets this package lint inside its own
  * repository where the shared file does not exist. `make check-fe` fails if a
  * copy drifts; fix drift by editing the canonical file and running
- * `node tools/sync-eslint-base.mjs`, never by editing the copy -- an edit in
+ * `node tools/sync-eslint-base.mjs`, never by editing the copy - an edit in
  * place is reverted by the next sync, silently.
  *
  * The relaxed tier is inherited from the editor package, and for the same
@@ -64,7 +64,7 @@ export default tseslint.config(
             '@angular-eslint/prefer-on-push-component-change-detection': 'warn',
 
             // Tiptap and ProseMirror are untyped at the seam; these were off
-            // for this code in the admin and stay off here -- turning them on
+            // for this code in the admin and stay off here - turning them on
             // would report the library, not this package.
             '@typescript-eslint/no-explicit-any': 'off',
             '@typescript-eslint/no-unsafe-assignment': 'off',

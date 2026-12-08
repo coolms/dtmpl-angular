@@ -31,7 +31,7 @@ describe('provideDtmplEditors', () => {
 
     it('registers the native document EXACTLY, because its wildcard resolves to nothing', () => {
         // `application/*` is what the registry would fall back to, and nothing
-        // registers it -- so an exact entry is the only way a .ddoc opens here
+        // registers it - so an exact entry is the only way a .ddoc opens here
         // instead of in the code editor, which is where it landed before.
         expect(FileEditorRegistry.hasEditorForMime('application/*')).toBeFalse();
         expect(FileEditorRegistry.hasEditorForMime(DDOC_DOCUMENT_MIME)).toBeTrue();

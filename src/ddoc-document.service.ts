@@ -38,8 +38,8 @@ export type DdocRead = DdocPayload & { readonly contentHash?: string | null };
  *
  * A `.dtmpl` needs no service of its own: its stored form IS a fragment of
  * HTML, so `GET /vfs/files/content` hands the editor exactly what it edits. A
- * `.ddoc` is the document MODEL, and the projection between the two -- the
- * mapper chain, the style ids, twips -- lives in PHP. Fetching the JSON here
+ * `.ddoc` is the document MODEL, and the projection between the two - the
+ * mapper chain, the style ids, twips - lives in PHP. Fetching the JSON here
  * would mean writing that chain a second time in TypeScript and then keeping
  * two implementations agreeing about `w:ilvl`.
  *
@@ -76,7 +76,7 @@ export class DdocDocumentService {
     }
 
     /**
-     * The edits saved as a NEW document at `path`, composed by the server from `from` AS IT WAS AT `version` -- so no
+     * The edits saved as a NEW document at `path`, composed by the server from `from` AS IT WAS AT `version` - so no
      * edit made since is merged in. Never over a file: a name taken answers 409; the original gone, 404; that version
      * no longer kept, 410.
      */
@@ -128,7 +128,7 @@ export class DdocDocumentService {
     /**
      *  `footnotes` is OMITTED when there is nothing to say, never sent as an
      * empty object. `{}` is a payload that mentions the notes and changes none
-     * -- the same outcome today, but only by accident of the merge rules, while
+     * - the same outcome today, but only by accident of the merge rules, while
      * the rule the seam states is that an ABSENT key is unchanged. Saying
      * nothing is the shape that cannot be misread later.
      */

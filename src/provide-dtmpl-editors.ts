@@ -6,13 +6,13 @@ import { DtmplEditorDialogComponent } from './dtmpl-editor-dialog.component';
 /**
  * Registers this package's dialog as the file editor for the DTMPL formats.
  *
- * `text/x-dtmpl` -- a template body, standalone or a variant. The registry
+ * `text/x-dtmpl` - a template body, standalone or a variant. The registry
  * resolves an exact mime before the `text/*` wildcard, so this wins over the
  * code editor a host registers for text.
  *
- * `application/x-coolms-document+json` -- the native document. The EXACT
+ * `application/x-coolms-document+json` - the native document. The EXACT
  * registration is required, not decoration: the registry's wildcard fallback
- * is the mime's first segment plus `/*` -- `application/*` -- which nothing
+ * is the mime's first segment plus `/*` - `application/*` - which nothing
  * registers, so a `.ddoc` would otherwise miss every lookup and open in the
  * code editor, which is where it landed before this line existed.
  *
