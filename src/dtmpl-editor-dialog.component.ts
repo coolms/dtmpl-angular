@@ -7,6 +7,7 @@ import {
     inject,
     signal,
     untracked,
+    viewChild,
 } from '@angular/core';
 import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
@@ -15,7 +16,7 @@ import { Store } from '@ngxs/store';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject, catchError, debounceTime, map, of, switchMap } from 'rxjs';
 import { AuthoringContextDto, AuthoringContextService, CmsContextFrameComponent, ConfirmDialogService, NativeDialogService, ToastService, VfsWriteAccessService, UnsavedChangesService, VfsNodeDto } from '@coolms/ui-angular';
-import { CoolmsEditorComponent, type PageGeometry } from '@coolms/editor-angular';
+import { CoolmsEditorComponent, type KeptRemoveRequest, type PageGeometry } from '@coolms/editor-angular';
 import {
     DDOC_CUSTOM_SIZE,
     DDOC_DOCUMENT_MIME,
@@ -163,6 +164,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                             [pageGeometry]="sheet()"
                             [content]="editorContent()"
                             (contentChange)="onContentChange($event)"
+                            (keptRemoveRequested)="onKeptRemove($event)"
                             [preserveDocumentFormatting]="isDdoc()"
                             [contentAdapter]="isDdoc() ? null : dtmplAdapter" />
                         <!-- Only a .ddoc has anywhere to keep a note's BODY: a
@@ -1212,6 +1214,24 @@ export class DtmplEditorDialogComponent {
                 this.notice.set('unreadable');
                 this.loading.set(false);
             },
+        });
+    }
+
+    /** The editor in this dialog: the one a kept fragment is removed from. */
+    private readonly editor = viewChild(CoolmsEditorComponent);
+
+    /**
+     * A kept fragment's Remove: asked first, as anything that drops what the document holds. On yes the editor removes
+     * it, and the save leaves its id out, which the server takes as removed on purpose.
+     */
+    onKeptRemove(request: KeptRemoveRequest): void {
+        this.confirm.open({
+            title: `Remove "${request.label}"?`,
+            message: 'It is kept as it came because this editor cannot change it. Removed, it is not in the saved document.',
+            confirmLabel: 'Remove',
+            danger: true,
+        }).subscribe(yes => {
+            if (yes) this.editor()?.removeKeptFragment(request.id);
         });
     }
 

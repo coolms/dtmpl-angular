@@ -625,3 +625,35 @@ describe('DtmplEditorDialogComponent -- files visitors will not see', () => {
         expect(toast.warning).not.toHaveBeenCalled();
     });
 });
+
+/**
+ * A kept fragment (what the editor cannot change, kept as it came) leaves the document only when the person says so:
+ * its Remove asks first, as a danger action naming it; on yes the editor removes it, on no nothing happens.
+ */
+describe('DtmplEditorDialogComponent -- removing a kept fragment asks first', () => {
+    let open: jasmine.Spy;
+    let remove: jasmine.Spy;
+
+    function dialogAnswering(yes: boolean): DtmplEditorDialogComponent {
+        configure({ id: 'n1', path: '/docs/Offer.ddoc', name: 'Offer.ddoc', mimeType: 'application/x-ddoc', permissions: { write: true } },
+            { input: () => Promise.resolve(null) }, () => true);
+        open = jasmine.createSpy('open').and.returnValue(of(yes));
+        TestBed.overrideProvider(ConfirmDialogService, { useValue: { open, confirmDiscard: () => of(true) } });
+        const component = TestBed.createComponent(DtmplEditorDialogComponent).componentInstance;
+        remove = jasmine.createSpy('removeKeptFragment').and.returnValue(true);
+        (component as unknown as { editor: () => { removeKeptFragment: jasmine.Spy } }).editor = () => ({ removeKeptFragment: remove });
+        return component;
+    }
+
+    it('asks, naming it, and removes it on yes', () => {
+        dialogAnswering(true).onKeptRemove({ id: 'k1', label: 'Chart: Sales' });
+        expect(open).toHaveBeenCalledOnceWith(jasmine.objectContaining({ title: 'Remove "Chart: Sales"?', danger: true, confirmLabel: 'Remove' }));
+        expect(remove).toHaveBeenCalledOnceWith('k1');
+    });
+
+    it('the control: on no, nothing is removed', () => {
+        dialogAnswering(false).onKeptRemove({ id: 'k1', label: 'Chart: Sales' });
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(remove).not.toHaveBeenCalled();
+    });
+});
