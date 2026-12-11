@@ -64,7 +64,7 @@ export type DocxRead = DdocRead & {
 
 /** Whether the read came from our own verified part, whichever spelling the server used. */
 export function readFromOwnPart(source: DocxSource | undefined): boolean {
-    return source === 'part';
+    return source === 'from-part' || source === 'part';
 }
 
 /** The files edited in place through the .docx endpoints, by extension: an Office document and its template. */
