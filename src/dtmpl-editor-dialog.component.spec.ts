@@ -638,7 +638,8 @@ describe('DtmplEditorDialogComponent -- removing a kept fragment asks first', ()
         configure({ id: 'n1', path: '/docs/Offer.ddoc', name: 'Offer.ddoc', mimeType: 'application/x-ddoc', permissions: { write: true } },
             { input: () => Promise.resolve(null) }, () => true);
         open = jasmine.createSpy('open').and.returnValue(of(yes));
-        TestBed.overrideProvider(ConfirmDialogService, { useValue: { open, confirmDiscard: () => of(true) } });
+        // The module is already in use (configure reads the store): the provided stub is given its open() in place.
+        (TestBed.inject(ConfirmDialogService) as unknown as { open: jasmine.Spy }).open = open;
         const component = TestBed.createComponent(DtmplEditorDialogComponent).componentInstance;
         remove = jasmine.createSpy('removeKeptFragment').and.returnValue(true);
         (component as unknown as { editor: () => { removeKeptFragment: jasmine.Spy } }).editor = () => ({ removeKeptFragment: remove });
