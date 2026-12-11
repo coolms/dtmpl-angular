@@ -55,7 +55,7 @@ describe('the ddoc section join and split', () => {
  it('cannot inherit an editor from a wildcard, so the entry must be exact', () => {
  // The resolver's ONLY fallback is the mime's first segment plus `/*`.
  expect(DDOC_DOCUMENT_MIME.split('/')[0] + '/*').toBe('application/*');
-        expect(FileEditorRegistry.hasEditorForMime('application/*')).toBeFalse();
+        expect(FileEditorRegistry.hasEditorForMime('application/*')).toBe(false);
  // The `+json` suffix does not reach `application/json` either.
         expect(DDOC_DOCUMENT_MIME).not.toBe('application/json');
     });
@@ -125,7 +125,7 @@ describe('the ddoc section join and split', () => {
      */
  it('omits the paper entirely when none is given', () => {
         for (const part of splitDdocSections('<p>a</p><hr data-section-break=""><p>b</p>')) {
-            expect('page' in part).toBeFalse();
+            expect('page' in part).toBe(false);
         }
     });
 
@@ -173,11 +173,11 @@ describe('the ddoc section join and split', () => {
         });
 
  it('is false for a document with one section', () => {
-            expect(sectionsDisagreeOnPaper(payload(section('<p>a</p>')))).toBeFalse();
+            expect(sectionsDisagreeOnPaper(payload(section('<p>a</p>')))).toBe(false);
         });
 
  it('is false when every section is on the same paper', () => {
-            expect(sectionsDisagreeOnPaper(payload(section('<p>a</p>'), section('<p>b</p>')))).toBeFalse();
+            expect(sectionsDisagreeOnPaper(payload(section('<p>a</p>'), section('<p>b</p>')))).toBe(false);
         });
 
  it('is true when a later section turns the paper round', () => {
@@ -188,14 +188,14 @@ describe('the ddoc section join and split', () => {
                 orientation: 'landscape',
             };
 
-            expect(sectionsDisagreeOnPaper(payload(section('<p>a</p>'), section('<p>b</p>', landscape)))).toBeTrue();
+            expect(sectionsDisagreeOnPaper(payload(section('<p>a</p>'), section('<p>b</p>', landscape)))).toBe(true);
         });
 
         /** A margin nobody would notice is still different paper to print on. */
  it('is true when only the margins differ', () => {
             const narrow: DdocPage = { ...a4, margins: { ...a4.margins, left: 720 }, marginPreset: null };
 
-            expect(sectionsDisagreeOnPaper(payload(section('<p>a</p>'), section('<p>b</p>', narrow)))).toBeTrue();
+            expect(sectionsDisagreeOnPaper(payload(section('<p>a</p>'), section('<p>b</p>', narrow)))).toBe(true);
         });
 
         /**
@@ -208,7 +208,7 @@ describe('the ddoc section join and split', () => {
             const one: DdocPage = { ...a4, widthTwips: 12000, preset: null };
             const two: DdocPage = { ...a4, widthTwips: 13000, preset: null };
 
-            expect(sectionsDisagreeOnPaper(payload(section('<p>a</p>', one), section('<p>b</p>', two)))).toBeTrue();
+            expect(sectionsDisagreeOnPaper(payload(section('<p>a</p>', one), section('<p>b</p>', two)))).toBe(true);
         });
     });
 });
