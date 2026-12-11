@@ -1,0 +1,51 @@
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { DdocDocumentService, isEditedAsDocx, lossLines } from './ddoc-document.service';
+
+/**
+ * A .docx edited in place (Dmitry, 2026-12-11): through its own endpoints, the same document as a .ddoc, saved only
+ * over the version it was read at; read afresh, it says what could not be kept editable.
+ */
+describe('A .docx edited in place', () => {
+    it('goes by extension: .docx and .dotx through the docx endpoints, a .ddoc as before', () => {
+        expect(isEditedAsDocx('/docs/Offer.docx')).toBeTrue();
+        expect(isEditedAsDocx('/docs/Offer.DOTX')).toBeTrue();
+        expect(isEditedAsDocx('/docs/Offer.ddoc')).toBeFalse();
+        expect(isEditedAsDocx('/docs/Offer.docx.ddoc')).toBeFalse();
+    });
+
+    it('reads and saves at the docx endpoints, naming the version read', () => {
+        TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+        const api = TestBed.inject(DdocDocumentService);
+        const http = TestBed.inject(HttpTestingController);
+
+        api.read('/docs/Offer.docx').subscribe();
+        http.expectOne('/api/v1/document/docx/content?path=%2Fdocs%2FOffer.docx').flush({ sections: [], contentHash: 'v1' });
+
+        api.write('/docs/Offer.docx', 'v1', []).subscribe();
+        const save = http.expectOne('/api/v1/document/docx/content?path=%2Fdocs%2FOffer.docx');
+        expect(save.request.method).toBe('PUT');
+        expect(save.request.headers.get('If-Match')).toBe('"v1"');
+        save.flush({ contentHash: 'v2' });
+
+        api.read('/docs/Notes.ddoc').subscribe();
+        http.expectOne('/api/v1/document/ddoc/content?path=%2Fdocs%2FNotes.ddoc').flush({ sections: [] });
+        http.verify();
+    });
+
+    it('says what was lost, highest count first; nothing when the part was ours', () => {
+        const losses = [
+            { what: 'text box', count: 1, reason: 'not supported yet', kept: false },
+            { what: 'charts', count: 2, kept: true },
+        ];
+        expect(lossLines({ source: 'package', losses })).toEqual([
+            '2 charts: kept as they are, not editable here',
+            '1 text box: dropped (not supported yet)',
+        ]);
+        expect(lossLines({ source: 'package-part-stale', losses: [{ what: 'chart', count: 1, kept: true }] }))
+            .toEqual(['1 chart: kept as it is, not editable here']);
+        expect(lossLines({ source: 'part', losses })).withContext('our own part: nothing was lost').toEqual([]);
+        expect(lossLines({ source: 'package', losses: [] })).toEqual([]);
+    });
+});

@@ -20,6 +20,8 @@ import { CoolmsEditorComponent, type KeptRemoveRequest, type PageGeometry } from
 import {
     DDOC_CUSTOM_SIZE,
     DDOC_DOCUMENT_MIME,
+    isEditedAsDocx,
+    lossLines,
     DdocDocumentService,
     joinDdocSections,
     referencedFootnoteIds,
@@ -135,6 +137,19 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                             <span>Download as .docx keeps your edits.</span>
                         }
                     </span>
+                </div>
+            }
+
+            @if (losses().length > 0) {
+                <div class="dtmpl-editor-dialog__losses" role="status" data-test="docx-losses">
+                    <i class="bi bi-info-circle" aria-hidden="true"></i>
+                    <div>
+                        <div>This file was read afresh, and not everything in it can be edited here:</div>
+                        <ul>
+                            @for (line of losses(); track line) { <li>{{ line }}</li> }
+                        </ul>
+                    </div>
+                    <button type="button" class="cms-btn cms-btn-sm" (click)="losses.set([])">Got it</button>
                 </div>
             }
 
@@ -352,6 +367,18 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
         .dtmpl-editor-dialog__actions {
             display: flex; align-items: center; gap: 6px;
         }
+        .dtmpl-editor-dialog__losses {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            padding: 8px 16px;
+            border-bottom: 1px solid var(--cms-info-subtle-border);
+            background: var(--cms-info-subtle);
+            color: var(--cms-text);
+            flex-shrink: 0;
+        }
+        .dtmpl-editor-dialog__losses > div { flex: 1; }
+        .dtmpl-editor-dialog__losses ul { margin: 4px 0 0; padding-left: 18px; }
         .dtmpl-editor-dialog__notice {
             display: flex; align-items: center; gap: 10px; padding: 8px 16px; flex-shrink: 0;
             background: var(--cms-warning-light); color: var(--cms-warning-text);
@@ -607,7 +634,13 @@ export class DtmplEditorDialogComponent {
      * toolbar profile - is the same editor. Only the three things that touch
      * the FILE differ, and each branches on this.
      */
-    readonly isDdoc = computed<boolean>(() => DDOC_DOCUMENT_MIME === (this.node.mimeType ?? ''));
+    readonly isDdoc = computed<boolean>(() => DDOC_DOCUMENT_MIME === (this.node.mimeType ?? '') || isEditedAsDocx(this.node.path));
+
+    /**
+     * What could not be kept editable when a .docx was read afresh (no part of ours, or one an outside edit made
+     * stale), as lines a person reads; empty when nothing was lost. Shown above the editor until dismissed.
+     */
+    readonly losses = signal<readonly string[]>([]);
 
     /**
      * The stored document, kept so a save can send back one section per
@@ -980,6 +1013,7 @@ export class DtmplEditorDialogComponent {
                     this.target.update(t => ({ ...t, version: payload.contentHash ?? null }));
                     this.notice.set(payload.contentHash ? null : 'unversioned');
                     this.ddocPayload.set(payload);
+                    this.losses.set(lossLines(payload));
                     this.editorContent.set(
                         joinDdocSections(payload.sections),
                     );
