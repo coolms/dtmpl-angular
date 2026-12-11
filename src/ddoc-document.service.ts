@@ -31,6 +31,42 @@ export type {
 /** A `.ddoc` as read: the document, and the version it was read at (null when the file has none). */
 export type DdocRead = DdocPayload & { readonly contentHash?: string | null };
 
+/** What could not be kept editable when a .docx was read afresh: kept as it came, or dropped with its reason. */
+export interface DocxLoss {
+    readonly what: string;
+    readonly count: number;
+    readonly reason?: string | null;
+    readonly kept: boolean;
+}
+
+/**
+ * A .docx (or .dotx) as read for editing in place: the same document as a .ddoc, where it came from, and what could
+ * not be kept editable. `part`: our own part, verified and matching, so nothing was lost. `package` (no part of ours)
+ * or `package-part-stale` (the file was changed outside since we saved it): read afresh, `losses` says what.
+ */
+export type DocxRead = DdocRead & {
+    readonly source?: 'part' | 'package' | 'package-part-stale';
+    readonly losses?: readonly DocxLoss[];
+};
+
+/** The files edited in place through the .docx endpoints, by extension: an Office document and its template. */
+export function isEditedAsDocx(path: string): boolean {
+    return /\.(docx|dotx)$/i.test(path);
+}
+
+/**
+ * The read's losses as lines a person reads, highest count first: "2 charts: kept as they are, not editable here",
+ * "1 text box: dropped (its reason)". Empty when nothing was lost, or when the part was ours.
+ */
+export function lossLines(read: Pick<DocxRead, 'source' | 'losses'>): string[] {
+    if (read.source === 'part' || !read.losses?.length) return [];
+    return [...read.losses]
+        .sort((a, b) => b.count - a.count)
+        .map(l => l.kept
+            ? `${l.count} ${l.what}: kept as ${l.count === 1 ? 'it is' : 'they are'}, not editable here`
+            : `${l.count} ${l.what}: dropped${l.reason ? ` (${l.reason})` : ''}`);
+}
+
 /**
  * The `.ddoc` editing endpoints.
  *
@@ -54,8 +90,8 @@ export class DdocDocumentService {
     private readonly http = inject(HttpClient);
 
     /** The document and the version it is at, from one read: the version every save of it names. */
-    read(path: string): Observable<DdocRead> {
-        return this.http.get<DdocRead>(this.url('content', path));
+    read(path: string): Observable<DocxRead> {
+        return this.http.get<DocxRead>(this.url('content', path));
     }
 
     /**
@@ -145,7 +181,12 @@ export class DdocDocumentService {
         return new HttpHeaders({ 'If-Match': `"${version}"` });
     }
 
+    /**
+     * A .docx or .dotx is edited in place through its own endpoints, which answer the same document and take the same
+     * save (with If-Match: a save without it is refused, 428), plus where the read came from and what was lost.
+     */
     private url(action: string, path: string): string {
-        return `/api/v1/document/ddoc/${action}?path=${encodeURIComponent(path)}`;
+        const format = isEditedAsDocx(path) ? 'docx' : 'ddoc';
+        return `/api/v1/document/${format}/${action}?path=${encodeURIComponent(path)}`;
     }
 }

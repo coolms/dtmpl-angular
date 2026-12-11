@@ -658,3 +658,41 @@ describe('DtmplEditorDialogComponent -- removing a kept fragment asks first', ()
         expect(remove).not.toHaveBeenCalled();
     });
 });
+
+/**
+ * A .docx edited in place (Dmitry, 2026-12-11) reads through its own endpoint; read afresh (no part of ours, or a
+ * stale one), the dialog says what could not be kept editable; read from our own part, it says nothing.
+ */
+describe('DtmplEditorDialogComponent -- a .docx says what could not be kept', () => {
+    const URL = '/api/v1/document/docx/content?path=%2Fdocs%2FOffer.docx';
+    let httpMock: HttpTestingController;
+
+    beforeEach(() => {
+        configure({ id: 'n1', path: '/docs/Offer.docx', name: 'Offer.docx',
+            mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', permissions: { write: true } },
+            { input: () => Promise.resolve(null) }, () => true);
+        httpMock = TestBed.inject(HttpTestingController);
+    });
+
+    function opened(answer: object): DtmplEditorDialogComponent {
+        const fixture = TestBed.createComponent(DtmplEditorDialogComponent);
+        fixture.detectChanges();
+        httpMock.expectOne(r => r.url === URL && r.method === 'GET').flush({ sections: [], contentHash: 'v1', ...answer });
+        fixture.detectChanges();
+        return fixture.componentInstance;
+    }
+
+    it('read afresh: lists the losses, highest count first', () => {
+        const d = opened({ source: 'package', losses: [
+            { what: 'text box', count: 1, reason: 'not supported yet', kept: false },
+            { what: 'charts', count: 2, kept: true },
+        ] });
+        expect(d.isDdoc()).toBeTrue();
+        expect(d.losses()).toEqual(['2 charts: kept as they are, not editable here', '1 text box: dropped (not supported yet)']);
+    });
+
+    it('the control: read from our own part, nothing is listed', () => {
+        const d = opened({ source: 'part', losses: [{ what: 'charts', count: 2, kept: true }] });
+        expect(d.losses()).toEqual([]);
+    });
+});
