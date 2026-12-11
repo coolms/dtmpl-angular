@@ -9,10 +9,10 @@ import { DdocDocumentService, isEditedAsDocx, lossLines } from './ddoc-document.
  */
 describe('A .docx edited in place', () => {
     it('goes by extension: .docx and .dotx through the docx endpoints, a .ddoc as before', () => {
-        expect(isEditedAsDocx('/docs/Offer.docx')).toBeTrue();
-        expect(isEditedAsDocx('/docs/Offer.DOTX')).toBeTrue();
-        expect(isEditedAsDocx('/docs/Offer.ddoc')).toBeFalse();
-        expect(isEditedAsDocx('/docs/Offer.docx.ddoc')).toBeFalse();
+        expect(isEditedAsDocx('/docs/Offer.docx')).toBe(true);
+        expect(isEditedAsDocx('/docs/Offer.DOTX')).toBe(true);
+        expect(isEditedAsDocx('/docs/Offer.ddoc')).toBe(false);
+        expect(isEditedAsDocx('/docs/Offer.docx.ddoc')).toBe(false);
     });
 
     it('reads and saves at the docx endpoints, naming the version read', () => {
@@ -45,8 +45,8 @@ describe('A .docx edited in place', () => {
         ]);
         expect(lossLines({ source: 'from-package-part-stale', losses: [{ what: 'Equation', count: 1, kept: true }] }))
             .toEqual(['Equation: kept as it is, not editable here']);
-        expect(lossLines({ source: 'from-part', losses })).withContext('our own part: nothing was lost').toEqual([]);
-        expect(lossLines({ source: 'part', losses })).withContext('the earlier spelling of our own part').toEqual([]);
+        expect(lossLines({ source: 'from-part', losses }), 'our own part: nothing was lost').toEqual([]);
+        expect(lossLines({ source: 'part', losses }), 'the earlier spelling of our own part').toEqual([]);
         expect(lossLines({ source: 'from-package', losses: [] })).toEqual([]);
     });
 });

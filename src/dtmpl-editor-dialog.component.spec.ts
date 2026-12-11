@@ -1,3 +1,5 @@
+import { vi } from 'vitest';
+import type { Mock } from 'vitest';
 import { HttpClientTestingModule, HttpTestingController, TestRequest } from '@angular/common/http/testing';
 import { NO_ERRORS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -181,7 +183,7 @@ describe('DtmplEditorDialogComponent -- saves over the version it read', () => {
         // Alice is told, and her edits are still in her editor, unsaved.
         expect(notice(alice)).toContain('saved by someone else since you opened it');
         expect(alice.componentInstance.editorContent()).toBe('<p>from Alice</p>');
-        expect(alice.componentInstance.dirty()).toBeTrue();
+        expect(alice.componentInstance.dirty()).toBe(true);
         // One save each: the refused one was not retried.
         expect(saves).toBe(2);
     });
@@ -271,7 +273,7 @@ describe('DtmplEditorDialogComponent -- saves over the version it read', () => {
         serve();
         editor.detectChanges();
         stored.hash = 'v9';
-        const error = spyOn(TestBed.inject(ToastService), 'error');
+        const error = vi.spyOn(TestBed.inject(ToastService), 'error').mockImplementation(() => undefined);
 
         edit(editor, '<p>mine</p>');
         click(editor, 'Save');
@@ -282,7 +284,7 @@ describe('DtmplEditorDialogComponent -- saves over the version it read', () => {
         await Promise.resolve();
 
         httpMock.expectOne(BINARY).flush({ type: '/errors/files/already-exists', title: 'Already exists', status: 409, detail: 'A file named en (copy).dtmpl is already here.' }, { status: 409, statusText: 'Conflict' });
-        expect(error).toHaveBeenCalledOnceWith('A file named en (copy).dtmpl is already here.', 'en (copy).dtmpl');
+        expect(error).toHaveBeenCalledExactlyOnceWith('A file named en (copy).dtmpl is already here.', 'en (copy).dtmpl');
     });
 
     it('a read that names no version: nothing is saved over the file, the edits go to a copy', async () => {
@@ -305,7 +307,7 @@ describe('DtmplEditorDialogComponent -- saves over the version it read', () => {
         editor.detectChanges();
         expect(notice(editor)).toContain('could not be read, so it cannot be edited here');
         expect(notice(editor)).not.toContain('Save as a copy');
-        expect(editor.nativeElement.querySelector('coolms-editor')).withContext('no editor over an unread file').toBeNull();
+        expect(editor.nativeElement.querySelector('coolms-editor'), 'no editor over an unread file').toBeNull();
 
         // Even an edit that reached it leaves Save off, and a save asked for anyway writes nothing.
         let asked = 0;
@@ -313,12 +315,12 @@ describe('DtmplEditorDialogComponent -- saves over the version it read', () => {
         edit(editor, '<p>typed into an empty editor</p>');
         const save = (Array.from(editor.nativeElement.querySelectorAll('button')) as HTMLButtonElement[])
             .find(b => (b.textContent ?? '').trim() === 'Save');
-        expect(save?.disabled).withContext('Save is off, edited or not').toBeTrue();
+        expect(save?.disabled, 'Save is off, edited or not').toBe(true);
         editor.componentInstance.save();
         await Promise.resolve();
         httpMock.expectNone(URL);
         httpMock.expectNone(BINARY);
-        expect(asked).withContext('no copy offered: there is nothing read to copy').toBe(0);
+        expect(asked, 'no copy offered: there is nothing read to copy').toBe(0);
         expect(stored.content).toBe('<p>opening text</p>');
 
         // Reload reads it again, and a good read gives the editor back.
@@ -357,7 +359,7 @@ describe('DtmplEditorDialogComponent -- a .ddoc that could not be read', () => {
 
         const text = (editor.nativeElement.querySelector('.dtmpl-editor-dialog__notice')?.textContent ?? '').replace(/\s+/g, ' ');
         expect(text).toContain('could not be read, so it cannot be edited here');
-        expect(editor.nativeElement.querySelector('coolms-editor')).withContext('no editor over an unread document').toBeNull();
+        expect(editor.nativeElement.querySelector('coolms-editor'), 'no editor over an unread document').toBeNull();
 
         editor.componentInstance.onContentChange('<p>typed into an empty editor</p>');
         editor.componentInstance.save();
@@ -477,7 +479,7 @@ describe('DtmplEditorDialogComponent -- a .ddoc saves over the version it read',
         expect(stored.hash).toBe('d2');
         expect(notice(alice)).toContain('saved by someone else since you opened it');
         expect(alice.componentInstance.editorContent()).toBe('<p>from Alice</p>');
-        expect(alice.componentInstance.dirty()).toBeTrue();
+        expect(alice.componentInstance.dirty()).toBe(true);
         expect(saves).toBe(2);
     });
 
@@ -497,12 +499,12 @@ describe('DtmplEditorDialogComponent -- a .ddoc saves over the version it read',
 
         const copy = httpMock.expectOne(COPY);
         expect(copy.request.method).toBe('POST');
-        expect(copy.request.headers.get('If-Match')).withContext('the version the editor read, not the newest').toBe('"d1"');
+        expect(copy.request.headers.get('If-Match'), 'the version the editor read, not the newest').toBe('"d1"');
         expect(copy.request.body.sections[0].html).toBe('<p>mine</p>');
         copy.flush({ path: '/docs/report (copy).ddoc', contentHash: 'c1' }, { status: 201, statusText: 'Created' });
         doc.detectChanges();
         expect(notice(doc)).toBe('');
-        expect(stored.html).withContext('the original is untouched').toBe('<p>someone else</p>');
+        expect(stored.html, 'the original is untouched').toBe('<p>someone else</p>');
 
         edit(doc, '<p>more</p>');
         doc.componentInstance.save();
@@ -516,7 +518,7 @@ describe('DtmplEditorDialogComponent -- a .ddoc saves over the version it read',
         serve();
         stored = { html: '<p>someone else</p>', hash: 'd5', deleted: false };
         revisions['d5'] = stored.html;
-        const error = spyOn(TestBed.inject(ToastService), 'error');
+        const error = vi.spyOn(TestBed.inject(ToastService), 'error').mockImplementation(() => undefined);
 
         edit(doc, '<p>mine</p>');
         doc.componentInstance.save();
@@ -532,7 +534,7 @@ describe('DtmplEditorDialogComponent -- a .ddoc saves over the version it read',
             status: 410,
             detail: 'The version you opened is no longer kept, so no copy can be made from it. Open the document again to copy it.',
         }, { status: 410, statusText: 'Gone' });
-        expect(error).toHaveBeenCalledOnceWith(
+        expect(error).toHaveBeenCalledExactlyOnceWith(
             'The version you opened is no longer kept, so no copy can be made from it. Open the document again to copy it.',
             'Download as .docx keeps your edits.',
         );
@@ -579,10 +581,10 @@ describe('DtmplEditorDialogComponent -- files visitors will not see', () => {
     const PATH = '/pages/about.html/en.dtmpl';
     const URL = 'https://api.test/vfs/content?path=%2Fpages%2Fabout.html%2Fen.dtmpl';
     let httpMock: HttpTestingController;
-    let toast: { success: jasmine.Spy; error: jasmine.Spy; warning: jasmine.Spy };
+    let toast: { success: Mock; error: Mock; warning: Mock };
 
     beforeEach(() => {
-        toast = { success: jasmine.createSpy('success'), error: jasmine.createSpy('error'), warning: jasmine.createSpy('warning') };
+        toast = { success: vi.fn(), error: vi.fn(), warning: vi.fn() };
         configure({ id: 'n1', path: PATH, name: 'en.dtmpl', mimeType: 'text/x-dtmpl', permissions: { write: true } },
             { input: () => Promise.resolve(null) }, () => true, toast);
         httpMock = TestBed.inject(HttpTestingController);
@@ -606,7 +608,7 @@ describe('DtmplEditorDialogComponent -- files visitors will not see', () => {
             hiddenFromVisitors: [{ reference: 'm-1', name: 'photo.jpg' }, { reference: '/media/private/plan.png', name: 'plan.png' }],
         });
 
-        expect(toast.warning).toHaveBeenCalledOnceWith(
+        expect(toast.warning).toHaveBeenCalledExactlyOnceWith(
             "Saved. 2 files on this page are private, so visitors won't see them: photo.jpg, plan.png.", 'en.dtmpl');
         expect(toast.success).not.toHaveBeenCalled();
     });
@@ -614,14 +616,14 @@ describe('DtmplEditorDialogComponent -- files visitors will not see', () => {
     it('the control: an empty list says Saved, and nothing else', () => {
         saveAnswered({ contentHash: 'v2', hiddenFromVisitors: [] });
 
-        expect(toast.success).toHaveBeenCalledOnceWith('Saved', 'en.dtmpl');
+        expect(toast.success).toHaveBeenCalledExactlyOnceWith('Saved', 'en.dtmpl');
         expect(toast.warning).not.toHaveBeenCalled();
     });
 
     it('a server that sends no list says Saved, as before', () => {
         saveAnswered({ contentHash: 'v2' });
 
-        expect(toast.success).toHaveBeenCalledOnceWith('Saved', 'en.dtmpl');
+        expect(toast.success).toHaveBeenCalledExactlyOnceWith('Saved', 'en.dtmpl');
         expect(toast.warning).not.toHaveBeenCalled();
     });
 });
@@ -631,25 +633,25 @@ describe('DtmplEditorDialogComponent -- files visitors will not see', () => {
  * its Remove asks first, as a danger action naming it; on yes the editor removes it, on no nothing happens.
  */
 describe('DtmplEditorDialogComponent -- removing a kept fragment asks first', () => {
-    let open: jasmine.Spy;
-    let remove: jasmine.Spy;
+    let open: Mock;
+    let remove: Mock;
 
     function dialogAnswering(yes: boolean): DtmplEditorDialogComponent {
         configure({ id: 'n1', path: '/docs/Offer.ddoc', name: 'Offer.ddoc', mimeType: 'application/x-ddoc', permissions: { write: true } },
             { input: () => Promise.resolve(null) }, () => true);
-        open = jasmine.createSpy('open').and.returnValue(of(yes));
+        open = vi.fn().mockReturnValue(of(yes));
         // The module is already in use (configure reads the store): the provided stub is given its open() in place.
-        (TestBed.inject(ConfirmDialogService) as unknown as { open: jasmine.Spy }).open = open;
+        (TestBed.inject(ConfirmDialogService) as unknown as { open: Mock }).open = open;
         const component = TestBed.createComponent(DtmplEditorDialogComponent).componentInstance;
-        remove = jasmine.createSpy('removeKeptFragment').and.returnValue(true);
-        (component as unknown as { editor: () => { removeKeptFragment: jasmine.Spy } }).editor = () => ({ removeKeptFragment: remove });
+        remove = vi.fn().mockReturnValue(true);
+        (component as unknown as { editor: () => { removeKeptFragment: Mock } }).editor = () => ({ removeKeptFragment: remove });
         return component;
     }
 
     it('asks, naming it, and removes it on yes', () => {
         dialogAnswering(true).onKeptRemove({ id: 'k1', label: 'Chart: Sales' });
-        expect(open).toHaveBeenCalledOnceWith(jasmine.objectContaining({ title: 'Remove "Chart: Sales"?', danger: true, confirmLabel: 'Remove' }));
-        expect(remove).toHaveBeenCalledOnceWith('k1');
+        expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'Remove "Chart: Sales"?', danger: true, confirmLabel: 'Remove' }));
+        expect(remove).toHaveBeenCalledExactlyOnceWith('k1');
     });
 
     it('the control: on no, nothing is removed', () => {
@@ -687,7 +689,7 @@ describe('DtmplEditorDialogComponent -- a .docx says what could not be kept', ()
             { what: 'Text box', count: 1, reason: 'a save from the editor drops it', kept: false },
             { what: 'Chart', count: 2, reason: 'kept, not editable here', kept: true },
         ] });
-        expect(d.isDdoc()).toBeTrue();
+        expect(d.isDdoc()).toBe(true);
         expect(d.losses()).toEqual(['Chart ×2: kept as they are, not editable here', 'Text box: a save from the editor drops it']);
     });
 
