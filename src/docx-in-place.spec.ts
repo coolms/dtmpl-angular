@@ -34,18 +34,19 @@ describe('A .docx edited in place', () => {
         http.verify();
     });
 
-    it('says what was lost, highest count first; nothing when the part was ours', () => {
+    it('says what was lost, highest count first, in the server\'s words for a dropped one; nothing when the part was ours', () => {
         const losses = [
-            { what: 'text box', count: 1, reason: 'not supported yet', kept: false },
-            { what: 'charts', count: 2, kept: true },
+            { what: 'Text box', count: 1, reason: 'a save from the editor drops it', kept: false },
+            { what: 'Chart', count: 2, reason: 'kept, not editable here', kept: true },
         ];
-        expect(lossLines({ source: 'package', losses })).toEqual([
-            '2 charts: kept as they are, not editable here',
-            '1 text box: dropped (not supported yet)',
+        expect(lossLines({ source: 'from-package', losses })).toEqual([
+            'Chart ×2: kept as they are, not editable here',
+            'Text box: a save from the editor drops it',
         ]);
-        expect(lossLines({ source: 'package-part-stale', losses: [{ what: 'chart', count: 1, kept: true }] }))
-            .toEqual(['1 chart: kept as it is, not editable here']);
-        expect(lossLines({ source: 'part', losses })).withContext('our own part: nothing was lost').toEqual([]);
-        expect(lossLines({ source: 'package', losses: [] })).toEqual([]);
+        expect(lossLines({ source: 'from-package-part-stale', losses: [{ what: 'Equation', count: 1, kept: true }] }))
+            .toEqual(['Equation: kept as it is, not editable here']);
+        expect(lossLines({ source: 'from-part', losses })).withContext('our own part: nothing was lost').toEqual([]);
+        expect(lossLines({ source: 'part', losses })).withContext('the earlier spelling of our own part').toEqual([]);
+        expect(lossLines({ source: 'from-package', losses: [] })).toEqual([]);
     });
 });

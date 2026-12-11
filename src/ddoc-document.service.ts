@@ -41,13 +41,31 @@ export interface DocxLoss {
 
 /**
  * A .docx (or .dotx) as read for editing in place: the same document as a .ddoc, where it came from, and what could
- * not be kept editable. `part`: our own part, verified and matching, so nothing was lost. `package` (no part of ours)
- * or `package-part-stale` (the file was changed outside since we saved it): read afresh, `losses` says what.
+ * not be kept editable. `from-part`: our own part, verified and matching, so nothing was lost. `from-package` (no part
+ * of ours) or `from-package-part-stale` (the file was changed outside since we saved it): read afresh, `losses` says
+ * what. The names without `from-` are the same three, as an earlier server spelled them.
  */
+export type DocxSource = 'from-part' | 'from-package' | 'from-package-part-stale' | 'part' | 'package' | 'package-part-stale';
+
+/** A block the editor shows locked and the server puts back from its own copy: an equation, a chart... */
+export interface DocxFragment {
+    readonly id: string;
+    readonly kind: string;
+    readonly label: string;
+    readonly placement: 'block' | 'inline';
+    readonly removable: boolean;
+}
+
 export type DocxRead = DdocRead & {
-    readonly source?: 'part' | 'package' | 'package-part-stale';
+    readonly source?: DocxSource;
     readonly losses?: readonly DocxLoss[];
+    readonly fragments?: readonly DocxFragment[];
 };
+
+/** Whether the read came from our own verified part, whichever spelling the server used. */
+export function readFromOwnPart(source: DocxSource | undefined): boolean {
+    return source === 'from-part' || source === 'part';
+}
 
 /** The files edited in place through the .docx endpoints, by extension: an Office document and its template. */
 export function isEditedAsDocx(path: string): boolean {
@@ -55,16 +73,20 @@ export function isEditedAsDocx(path: string): boolean {
 }
 
 /**
- * The read's losses as lines a person reads, highest count first: "2 charts: kept as they are, not editable here",
- * "1 text box: dropped (its reason)". Empty when nothing was lost, or when the part was ours.
+ * The read's losses as lines a person reads, highest count first: "Chart ×2: kept as they are, not editable here",
+ * "Text box: a save from the editor drops it" (a dropped one in the server's own words). `what` is the server's label
+ * for one such thing. Empty when nothing was lost, or when the part was ours.
  */
 export function lossLines(read: Pick<DocxRead, 'source' | 'losses'>): string[] {
-    if (read.source === 'part' || !read.losses?.length) return [];
+    if (readFromOwnPart(read.source) || !read.losses?.length) return [];
     return [...read.losses]
         .sort((a, b) => b.count - a.count)
-        .map(l => l.kept
-            ? `${l.count} ${l.what}: kept as ${l.count === 1 ? 'it is' : 'they are'}, not editable here`
-            : `${l.count} ${l.what}: dropped${l.reason ? ` (${l.reason})` : ''}`);
+        .map(l => {
+            const what = l.count === 1 ? l.what : `${l.what} ×${l.count}`;
+            return l.kept
+                ? `${what}: kept as ${l.count === 1 ? 'it is' : 'they are'}, not editable here`
+                : `${what}: ${l.reason?.trim() || 'a save from the editor drops it'}`;
+        });
 }
 
 /**

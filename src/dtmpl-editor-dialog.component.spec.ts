@@ -683,16 +683,16 @@ describe('DtmplEditorDialogComponent -- a .docx says what could not be kept', ()
     }
 
     it('read afresh: lists the losses, highest count first', () => {
-        const d = opened({ source: 'package', losses: [
-            { what: 'text box', count: 1, reason: 'not supported yet', kept: false },
-            { what: 'charts', count: 2, kept: true },
+        const d = opened({ source: 'from-package', losses: [
+            { what: 'Text box', count: 1, reason: 'a save from the editor drops it', kept: false },
+            { what: 'Chart', count: 2, reason: 'kept, not editable here', kept: true },
         ] });
         expect(d.isDdoc()).toBeTrue();
-        expect(d.losses()).toEqual(['2 charts: kept as they are, not editable here', '1 text box: dropped (not supported yet)']);
+        expect(d.losses()).toEqual(['Chart ×2: kept as they are, not editable here', 'Text box: a save from the editor drops it']);
     });
 
     it('the control: read from our own part, nothing is listed', () => {
-        const d = opened({ source: 'part', losses: [{ what: 'charts', count: 2, kept: true }] });
+        const d = opened({ source: 'from-part', losses: [{ what: 'Chart', count: 2, kept: true }] });
         expect(d.losses()).toEqual([]);
     });
 });
