@@ -73,8 +73,9 @@ export function isEditedAsDocx(path: string): boolean {
 }
 
 /**
- * The read's losses as lines a person reads, highest count first: "Chart ×2: kept as they are, not editable here",
- * "Text box: a save from the editor drops it" (a dropped one in the server's own words). `what` is the server's label
+ * The read's losses as lines a person reads, highest count first: the server's label, its count after a
+ * multiplication sign when more than one, then "kept as they are, not editable here", or for a dropped one the
+ * server's own words ("Text box: a save from the editor drops it"). `what` is the server's label
  * for one such thing. Empty when nothing was lost, or when the part was ours.
  */
 export function lossLines(read: Pick<DocxRead, 'source' | 'losses'>): string[] {
