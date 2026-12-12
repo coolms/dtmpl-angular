@@ -662,7 +662,7 @@ describe('DtmplEditorDialogComponent -- removing a kept fragment asks first', ()
 });
 
 /**
- * A .docx edited in place (Dmitry, 2026-12-11) reads through its own endpoint; read afresh (no part of ours, or a
+ * A .docx edited in place reads through its own endpoint; read afresh (no part of ours, or a
  * stale one), the dialog says what could not be kept editable; read from our own part, it says nothing.
  */
 describe('DtmplEditorDialogComponent -- a .docx says what could not be kept', () => {
