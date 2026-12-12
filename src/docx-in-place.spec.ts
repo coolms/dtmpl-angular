@@ -4,7 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { DdocDocumentService, isEditedAsDocx, lossLines } from './ddoc-document.service';
 
 /**
- * A .docx edited in place (Dmitry, 2026-12-11): through its own endpoints, the same document as a .ddoc, saved only
+ * A .docx edited in place: through its own endpoints, the same document as a .ddoc, saved only
  * over the version it was read at; read afresh, it says what could not be kept editable.
  */
 describe('A .docx edited in place', () => {
