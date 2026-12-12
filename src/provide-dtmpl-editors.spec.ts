@@ -1,7 +1,7 @@
 import { ApplicationInitStatus } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FileEditorRegistry, type VfsNodeDto } from '@coolms/ui-angular';
-import { DDOC_DOCUMENT_MIME } from './ddoc-document.service';
+import { DDOC_DOCUMENT_MIME, DOCX_MIME, DOTX_MIME } from './ddoc-document.service';
 import { DtmplEditorDialogComponent } from './dtmpl-editor-dialog.component';
 import { provideDtmplEditors } from './provide-dtmpl-editors';
 
@@ -27,6 +27,13 @@ describe('provideDtmplEditors', () => {
     it('answers for a dtmpl body and for the native document, with the same dialog', () => {
         expect(FileEditorRegistry.resolve(file('text/x-dtmpl'))?.component).toBe(DtmplEditorDialogComponent);
         expect(FileEditorRegistry.resolve(file(DDOC_DOCUMENT_MIME))?.component).toBe(DtmplEditorDialogComponent);
+    });
+
+    it('answers for a Word document and a Word template, edited in place by the same dialog', () => {
+        expect(FileEditorRegistry.resolve(file(DOCX_MIME))?.component).toBe(DtmplEditorDialogComponent);
+        expect(FileEditorRegistry.resolve(file(DOTX_MIME))?.component).toBe(DtmplEditorDialogComponent);
+        expect(FileEditorRegistry.hasEditorForMime(DOCX_MIME)).toBe(true);
+        expect(FileEditorRegistry.hasEditorForMime(DOTX_MIME)).toBe(true);
     });
 
     it('registers the native document EXACTLY, because its wildcard resolves to nothing', () => {

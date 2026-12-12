@@ -67,6 +67,10 @@ export function readFromOwnPart(source: DocxSource | undefined): boolean {
     return source === 'from-part' || source === 'part';
 }
 
+/** A Word document and a Word template as the file store types them: the two kinds edited in place. */
+export const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+export const DOTX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.template';
+
 /** The files edited in place through the .docx endpoints, by extension: an Office document and its template. */
 export function isEditedAsDocx(path: string): boolean {
     return /\.(docx|dotx)$/i.test(path);
