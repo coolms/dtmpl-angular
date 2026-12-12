@@ -4,8 +4,8 @@ import type { DdocFootnoteEdits, DdocPayload, DdocSectionEdit } from '@coolms/dd
 import type { Observable } from 'rxjs';
 
 /*
- * The `.ddoc` payload types, the four mapping functions and the section-break markup are @coolms/ddoc's
- * (2026-10-07): one copy for every client of the format, tested where it is published. Re-exported here, so an
+ * The `.ddoc` payload types, the four mapping functions and the section-break markup are @coolms/ddoc's: one
+ * copy for every client of the format, tested where it is published. Re-exported here, so an
  * import from @coolms/dtmpl-angular keeps working.
  */
 export {
