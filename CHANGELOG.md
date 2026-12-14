@@ -9,6 +9,12 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
+- **The document editor drawn in a host page** (`EDITOR_HOST` from `@coolms/ui-angular`): a page that draws the
+  editor bar draws the document editor in place of its dialog. It then draws no Close, fullscreen, Cancel or Save of
+  its own; it tells the host once the file is read that it can save (or why it cannot), and each time the edits
+  change; it saves a template or a document over the version the host names (If-Match), asking for elevation first
+  where the file is not writable; and it follows the host's read only in place. As a dialog it is unchanged.
+
 - **katex 0.18.11, through the editor.** The peer `@coolms/editor-angular` is now `^2.0.0-alpha.3`, the first release
   with katex `^0.18.11`, so what a consumer installs no longer carries GHSA-238p-pmpm-9mq7 (low; prototype pollution
   that bypasses `trust`); its line is off the advisories list. Formulas render as before (katex 0.18 renames five

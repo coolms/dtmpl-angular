@@ -14,9 +14,10 @@ import { FormsModule } from '@angular/forms';
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { Store } from '@ngxs/store';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subject, catchError, debounceTime, map, of, switchMap } from 'rxjs';
+import { Subject, catchError, debounceTime, firstValueFrom, map, of, switchMap } from 'rxjs';
 import { AuthoringContextDto, AuthoringContextService, CmsContextFrameComponent, ConfirmDialogService, NativeDialogService, ToastService, VfsWriteAccessService, UnsavedChangesService, VfsNodeDto } from '@coolms/ui-angular';
 import { CoolmsEditorComponent, type KeptRemoveRequest, type PageGeometry } from '@coolms/editor-angular';
+import { EDITOR_HOST, HostedSaveRefused } from '@coolms/ui-angular';
 import {
     DDOC_CUSTOM_SIZE,
     DDOC_DOCUMENT_MIME,
@@ -71,7 +72,8 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
         CmsLoaderComponent, DdocFootnotesPanelComponent,
     ],
     template: `
-        <div class="dtmpl-editor-dialog" [class.dtmpl-editor-dialog--fullscreen]="fullscreen()">
+        <div class="dtmpl-editor-dialog" [class.dtmpl-editor-dialog--fullscreen]="fullscreen()"
+             [class.dtmpl-editor-dialog--hosted]="host !== null">
             <div class="dtmpl-editor-dialog__header">
                 <span class="dtmpl-editor-dialog__title">
                     <i class="bi bi-file-earmark-code"></i>
@@ -104,15 +106,18 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                             (click)="preview.set(!preview())">
                         <i class="bi bi-layout-split"></i>
                     </button>
-                    <button class="cms-btn cms-btn-sm" title="Toggle fullscreen"
-                            (click)="fullscreen.set(!fullscreen())">
-                        <i class="bi"
-                           [class.bi-fullscreen]="!fullscreen()"
-                           [class.bi-fullscreen-exit]="fullscreen()"></i>
-                    </button>
-                    <button class="cms-btn cms-btn-sm" (click)="close()">
-                        <i class="bi bi-x-lg"></i>
-                    </button>
+                    <!-- Hosted, the page is the editor's whole space and its bar closes it. -->
+                    @if (host === null) {
+                        <button class="cms-btn cms-btn-sm" title="Toggle fullscreen"
+                                (click)="fullscreen.set(!fullscreen())">
+                            <i class="bi"
+                               [class.bi-fullscreen]="!fullscreen()"
+                               [class.bi-fullscreen-exit]="fullscreen()"></i>
+                        </button>
+                        <button class="cms-btn cms-btn-sm" (click)="close()">
+                            <i class="bi bi-x-lg"></i>
+                        </button>
+                    }
                 </div>
             </div>
 
@@ -181,6 +186,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                             (contentChange)="onContentChange($event)"
                             (keptRemoveRequested)="onKeptRemove($event)"
                             [preserveDocumentFormatting]="isDdoc()"
+                            [readOnly]="host?.readOnly() ?? false"
                             [contentAdapter]="isDdoc() ? null : dtmplAdapter" />
                         <!-- Only a .ddoc has anywhere to keep a note's BODY: a
                              .dtmpl is a fragment of flow HTML with no map to
@@ -313,6 +319,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                     </div>
                 }
 
+                @if (host === null) {
                 <div class="d-flex gap-2 align-items-center">
                     <!-- The signal BEFORE they type. The flag is the server's;
                          nothing here reads a mode bit or a membership. -->
@@ -332,6 +339,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                         {{ saving() ? 'Saving…' : (access.writable() ? 'Save' : 'Elevate and save') }}
                     </button>
                 </div>
+                }
             </div>
         </div>
     `,
@@ -349,6 +357,8 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
             border-radius: var(--cms-radius-lg);
             overflow: hidden;
         }
+        /* Drawn in a host page: the page draws the bar, and the editor fills what it is given. */
+        .dtmpl-editor-dialog.dtmpl-editor-dialog--hosted { width: 100%; height: 100%; max-width: none; max-height: none; border-radius: 0; }
         .dtmpl-editor-dialog--fullscreen {
             width: 100vw; height: 100vh;
             border-radius: 0;
@@ -509,7 +519,9 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
     `],
 })
 export class DtmplEditorDialogComponent {
-    private readonly dialogRef  = inject(DialogRef);
+    private readonly dialogRef  = inject(DialogRef, { optional: true });
+    /** The page this editor is drawn in, in place of its dialog; null when it is its own dialog. */
+    protected readonly host     = inject(EDITOR_HOST, { optional: true });
     private readonly data       = inject(DIALOG_DATA) as { node: VfsNodeDto };
     private readonly http       = inject(HttpClient);
     private readonly store      = inject(Store);
@@ -786,6 +798,7 @@ export class DtmplEditorDialogComponent {
         // cannot see a tab close or a reload. Disposed with the component, so
         // a closed editor stops voting.
         this.destroyRef.onDestroy(this.unsaved.watch(this, () => this.dirty()));
+        this.tellHost();
         this.loadContent();
         this.loadSheet();
         this.wireDocumentPreview();
@@ -1331,21 +1344,7 @@ export class DtmplEditorDialogComponent {
         this.http.put<{ contentHash?: string | null; hiddenFromVisitors?: readonly HiddenFromVisitorsFile[] }>(url, { content: stored }, { headers }).pipe(
             takeUntilDestroyed(this.destroyRef),
         ).subscribe({
-            next: res => {
-                const next = res?.contentHash ?? null;
-                this.target.update(t => ({ ...t, version: next }));
-                if (next === null) {
-                    this.notice.set('unversioned');
-                }
-                this.dirty.set(false);
-                this.saving.set(false);
-                const warning = hiddenFromVisitorsMessage(hiddenFromVisitorsOf(res));
-                if (warning === null) {
-                    this.toast.success('Saved', this.fileName());
-                } else {
-                    this.toast.warning(`Saved. ${warning}`, this.fileName());
-                }
-            },
+            next: res => this.savedTemplate(res),
             // A bare 'Save failed' hides the one thing the author needs. The
             // seeded templates under `.templates/` are mode 0444, so the real
             // answer is "Permission denied: cannot write <path>" - and without
@@ -1362,6 +1361,106 @@ export class DtmplEditorDialogComponent {
                 this.toast.error(this.errors.humanize(err), 'Save failed');
             },
         });
+    }
+
+    /** A template saved: the version it is at now, the edits stored, and the files visitors may not read named. */
+    private savedTemplate(res: { contentHash?: string | null; hiddenFromVisitors?: readonly HiddenFromVisitorsFile[] } | null): string | null {
+        const next = res?.contentHash ?? null;
+        this.target.update(t => ({ ...t, version: next }));
+        if (next === null) {
+            this.notice.set('unversioned');
+        }
+        this.dirty.set(false);
+        this.saving.set(false);
+        const warning = hiddenFromVisitorsMessage(hiddenFromVisitorsOf(res));
+        if (warning === null) {
+            this.toast.success('Saved', this.fileName());
+        } else {
+            this.toast.warning(`Saved. ${warning}`, this.fileName());
+        }
+        return next;
+    }
+
+    /** A document saved: the version it is at now, and its paper and notes stored. */
+    private savedDocument(res: { contentHash?: string | null } | null): string | null {
+        const next = res?.contentHash ?? null;
+        this.target.update(t => ({ ...t, version: next }));
+        if (next === null) {
+            this.notice.set('unversioned');
+        }
+        this.dirty.set(false);
+        // The paper is on disk now, so the next save has nothing to say about it - and leaving `page` out is what lets
+        // somebody else's paper edit survive that save.
+        this.ddocPaperDirty.set(false);
+        // Same contract for the notes: what was sent is stored, so the next save should mention none of them.
+        this.ddocEditedNotes.set({});
+        this.saving.set(false);
+        this.toast.success('Saved', this.fileName());
+        return next;
+    }
+
+    /**
+     * Hosted: once the file is read the host is told it can save, or why it cannot (unread, or its version unread);
+     * and each time the edits go from saved to changed, the host is told.
+     */
+    private tellHost(): void {
+        const host = this.host;
+        if (host === null) return;
+        let told = false;
+        effect(() => {
+            const loading = this.loading();
+            const notice = this.notice();
+            if (loading || told) return;
+            told = true;
+            untracked(() => {
+                if (notice === 'unreadable') {
+                    host.refused('This file could not be read, so it cannot be edited here.');
+                } else if (notice === 'unversioned') {
+                    host.refused('The version of this file could not be read, so it is never saved over.');
+                } else {
+                    host.register({ save: version => this.saveOver(version), text: () => this.editorContent() });
+                }
+            });
+        });
+        effect(() => {
+            if (this.dirty()) untracked(() => host.changed());
+        });
+    }
+
+    /**
+     * Hosted: the edits saved over `version` (If-Match), as the template or the document they are, answering the
+     * version written. Not writable here, the elevation is asked first. Saved meanwhile (412) or deleted meanwhile
+     * (404) is refused and nothing is overwritten or made again; any other refusal carries the server's sentence.
+     */
+    async saveOver(version: string): Promise<string> {
+        if (!this.access.writable()) {
+            const granted = await firstValueFrom(this.access.request(), { defaultValue: false });
+            if (!granted) throw new HostedSaveRefused(403, null);
+        }
+        this.saving.set(true);
+        try {
+            let next: string | null;
+            if (this.isDdoc()) {
+                const res = await firstValueFrom(this.ddocs.write(
+                    this.target().path, version, this.ddocSectionsToSend(this.editorContent()), this.ddocFootnotesToSend(),
+                ));
+                next = this.savedDocument(res);
+            } else {
+                const url = this.fileContentUrl();
+                if (!url) throw new HostedSaveRefused(0, null);
+                const stored = this.dtmplAdapter?.toStorage(this.editorContent()) ?? this.editorContent();
+                const res = await firstValueFrom(this.http.put<{ contentHash?: string | null; hiddenFromVisitors?: readonly HiddenFromVisitorsFile[] }>(
+                    url, { content: stored }, { headers: new HttpHeaders({ 'If-Match': `"${version}"` }) },
+                ));
+                next = this.savedTemplate(res);
+            }
+            return next ?? version;
+        } catch (err: unknown) {
+            this.saving.set(false);
+            if (err instanceof HostedSaveRefused) throw err;
+            const status = err instanceof HttpErrorResponse ? err.status : 0;
+            throw new HostedSaveRefused(status, status === 412 || status === 404 ? null : this.errors.humanize(err));
+        }
     }
 
     /**
@@ -1482,23 +1581,7 @@ export class DtmplEditorDialogComponent {
         this.ddocs.write(this.target().path, version, this.ddocSectionsToSend(this.editorContent()), this.ddocFootnotesToSend())
             .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe({
-                next: res => {
-                    const next = res?.contentHash ?? null;
-                    this.target.update(t => ({ ...t, version: next }));
-                    if (next === null) {
-                        this.notice.set('unversioned');
-                    }
-                    this.dirty.set(false);
-                    // The paper is on disk now, so the next save has nothing to
-                    // say about it - and leaving `page` out is what lets
-                    // somebody else's paper edit survive that save.
-                    this.ddocPaperDirty.set(false);
-                    // Same contract for the notes: what was sent is stored, so
-                    // the next save should mention none of them.
-                    this.ddocEditedNotes.set({});
-                    this.saving.set(false);
-                    this.toast.success('Saved', this.fileName());
-                },
+                next: res => this.savedDocument(res),
                 // The same reason the DTMPL save says this: a bare "Save
                 // failed" hides the one thing the author needs, and a document
                 // under a read-only folder refuses with the path in the
@@ -1526,13 +1609,13 @@ export class DtmplEditorDialogComponent {
      */
     close(): void {
         if (!this.dirty()) {
-            this.dialogRef.close();
+            this.dialogRef?.close();
 
             return;
         }
 
         this.confirm.confirmDiscard(this.node.name).subscribe((discard) => {
-            if (discard) this.dialogRef.close();
+            if (discard) this.dialogRef?.close();
         });
     }
 
