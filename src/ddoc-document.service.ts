@@ -58,6 +58,11 @@ export interface DocxFragment {
 
 export type DocxRead = DdocRead & {
     readonly source?: DocxSource;
+    /**
+     * Why the file opens read-only, in one sentence, or null: what it holds cannot yet be kept through a save here
+     * (floating tables, anchored images or shapes, text boxes). The server refuses a save of it with the same sentence.
+     */
+    readonly readOnlyReason?: string | null;
     readonly losses?: readonly DocxLoss[];
     readonly fragments?: readonly DocxFragment[];
 };

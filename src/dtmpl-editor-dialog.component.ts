@@ -145,6 +145,13 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                 </div>
             }
 
+            @if (readOnlyReason(); as why) {
+                <div class="dtmpl-editor-dialog__losses" role="status" data-test="docx-read-only">
+                    <i class="bi bi-lock" aria-hidden="true"></i>
+                    <div>{{ why }}</div>
+                </div>
+            }
+
             @if (losses().length > 0) {
                 <div class="dtmpl-editor-dialog__losses" role="status" data-test="docx-losses">
                     <i class="bi bi-info-circle" aria-hidden="true"></i>
@@ -186,7 +193,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                             (contentChange)="onContentChange($event)"
                             (keptRemoveRequested)="onKeptRemove($event)"
                             [preserveDocumentFormatting]="isDdoc()"
-                            [readOnly]="host?.readOnly() ?? false"
+                            [readOnly]="(host?.readOnly() ?? false) || readOnlyReason() !== null"
                             [contentAdapter]="isDdoc() ? null : dtmplAdapter" />
                         <!-- Only a .ddoc has anywhere to keep a note's BODY: a
                              .dtmpl is a fragment of flow HTML with no map to
@@ -334,7 +341,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                          pressed teaches nothing. Unwritable, Save opens the same
                          elevation prompt the interceptor raises on a 403. -->
                     <button class="cms-btn cms-btn-primary cms-btn-sm"
-                            [disabled]="saving() || !dirty() || notice() === 'unreadable'"
+                            [disabled]="saving() || !dirty() || notice() === 'unreadable' || readOnlyReason() !== null"
                             (click)="save()">
                         {{ saving() ? 'Saving…' : (access.writable() ? 'Save' : 'Elevate and save') }}
                     </button>
@@ -653,6 +660,8 @@ export class DtmplEditorDialogComponent {
      * stale), as lines a person reads; empty when nothing was lost. Shown above the editor until dismissed.
      */
     readonly losses = signal<readonly string[]>([]);
+    /** Why the server opens this file read-only (floating objects it cannot yet keep through a save), or null. */
+    readonly readOnlyReason = signal<string | null>(null);
 
     /**
      * The stored document, kept so a save can send back one section per
@@ -1027,6 +1036,7 @@ export class DtmplEditorDialogComponent {
                     this.notice.set(payload.contentHash ? null : 'unversioned');
                     this.ddocPayload.set(payload);
                     this.losses.set(lossLines(payload));
+                    this.readOnlyReason.set((payload as { readOnlyReason?: string | null }).readOnlyReason ?? null);
                     this.editorContent.set(
                         joinDdocSections(payload.sections),
                     );
@@ -1300,7 +1310,7 @@ export class DtmplEditorDialogComponent {
     }
 
     save(): void {
-        if (this.saving() || this.notice() === 'unreadable') return;
+        if (this.saving() || this.notice() === 'unreadable' || this.readOnlyReason() !== null) return;
 
         // The server says this file is not writable for this session. Offer
         // elevation rather than sending a request that is already known to be
@@ -1413,7 +1423,11 @@ export class DtmplEditorDialogComponent {
             if (loading || told) return;
             told = true;
             untracked(() => {
-                if (notice === 'unreadable') {
+                const why = this.readOnlyReason();
+                if (why !== null) {
+                    // Opened read-only by the server: the host is told why and offers no save.
+                    host.refused(why);
+                } else if (notice === 'unreadable') {
                     host.refused('This file could not be read, so it cannot be edited here.');
                 } else if (notice === 'unversioned') {
                     host.refused('The version of this file could not be read, so it is never saved over.');

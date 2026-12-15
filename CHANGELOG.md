@@ -9,6 +9,11 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
+- **A Word file the server opens read-only stays read-only**: when the server answers a reason (`readOnlyReason`: it
+  holds floating tables, anchored images or shapes, text boxes it cannot yet keep through a save), the editor says the
+  sentence above the page, edits nothing and offers no Save; drawn in a host, it tells the host why instead of
+  registering a save.
+
 - **The document editor drawn in a host page** (`EDITOR_HOST` from `@coolms/ui-angular`): a page that draws the
   editor bar draws the document editor in place of its dialog. It then draws no Close, fullscreen, Cancel or Save of
   its own; it tells the host once the file is read that it can save (or why it cannot), and each time the edits

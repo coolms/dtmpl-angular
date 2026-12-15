@@ -1,0 +1,95 @@
+import { vi } from 'vitest';
+import type { Mock } from 'vitest';
+import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
+import { NO_ERRORS_SCHEMA, signal, type WritableSignal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { DialogRef, DIALOG_DATA } from '@angular/cdk/dialog';
+import { NgxsModule, Store } from '@ngxs/store';
+import { of } from 'rxjs';
+import { AppConfigState, ErrorHandlerService } from '@coolms/core-angular';
+import {
+    AuthoringContextService, ConfirmDialogService, EDITOR_HOST, NativeDialogService, ToastService,
+    UnsavedChangesService, VfsWriteAccessService,
+} from '@coolms/ui-angular';
+import { DtmplEditorDialogComponent } from './dtmpl-editor-dialog.component';
+import { DocumentPageSizeService } from './document-page-size.service';
+import { DocumentPreviewService } from './document-preview.service';
+
+const PATH = '/docs/Desserts.docx';
+const READ = '/api/v1/document/docx/content?path=%2Fdocs%2FDesserts.docx';
+const WHY = 'This document has floating tables. Editing here would move them, so it opens read-only.';
+
+/**
+ * A Word file the server opens read-only (it holds floating objects a save here cannot yet keep): the editor says the
+ * server's sentence above the page, edits nothing and offers no Save; drawn in a host, it tells the host why instead of
+ * registering a save. Built over stubs; the editor surface is not rendered.
+ */
+describe('DtmplEditorDialogComponent -- a .docx the server opens read-only', () => {
+    let http: HttpTestingController;
+    let host: { readOnly: WritableSignal<boolean>; changed: Mock; refused: Mock; register: Mock } | null;
+
+    function open(readOnlyReason: string | null, hosted: boolean) {
+        host = hosted ? { readOnly: signal(false), changed: vi.fn(), refused: vi.fn(), register: vi.fn() } : null;
+        TestBed.configureTestingModule({
+            imports: [HttpClientTestingModule, DtmplEditorDialogComponent, NgxsModule.forRoot([AppConfigState])],
+            providers: [
+                {
+                    provide: DIALOG_DATA,
+                    useValue: { node: { id: 'n1', path: PATH, name: 'Desserts.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', permissions: { write: true } } },
+                },
+                ...(hosted ? [{ provide: EDITOR_HOST, useValue: host }] : [{ provide: DialogRef, useValue: { close: vi.fn(), disableClose: false } }]),
+                { provide: NativeDialogService, useValue: { input: () => Promise.resolve(null) } },
+                { provide: ConfirmDialogService, useValue: { confirmDiscard: () => of(true) } },
+                { provide: ToastService, useValue: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } },
+                { provide: UnsavedChangesService, useValue: { watch: () => (): void => {} } },
+                { provide: ErrorHandlerService, useValue: { humanize: () => 'refused' } },
+                { provide: VfsWriteAccessService, useValue: { forNode: () => ({ writable: signal(true).asReadonly(), request: vi.fn(() => of(true)) }) } },
+                { provide: AuthoringContextService, useValue: { get: () => of({ themeSlug: null, css: [], js: [], contentMaxWidth: null }) } },
+                { provide: DocumentPageSizeService, useValue: {} },
+                { provide: DocumentPreviewService, useValue: {} },
+            ],
+        });
+        TestBed.overrideComponent(DtmplEditorDialogComponent, { set: { imports: [], schemas: [NO_ERRORS_SCHEMA] } });
+        TestBed.inject(Store).reset({ appConfig: { loaded: true, config: { manifest: {} } } });
+        http = TestBed.inject(HttpTestingController);
+        const fixture = TestBed.createComponent(DtmplEditorDialogComponent);
+        fixture.detectChanges();
+        for (const req of http.match(r => r.method === 'GET' && r.urlWithParams.endsWith(READ))) {
+            req.flush({ sections: [], footnotes: {}, contentHash: 'v1', source: 'from-package', losses: [], readOnlyReason });
+        }
+        fixture.detectChanges();
+        return fixture;
+    }
+
+    const el = (f: ReturnType<typeof open>): HTMLElement => f.nativeElement as HTMLElement;
+    const saveButton = (f: ReturnType<typeof open>): HTMLButtonElement | undefined =>
+        (Array.from(el(f).querySelectorAll('button')) as HTMLButtonElement[]).find(b => /Save/.test(b.textContent ?? ''));
+
+    afterEach(() => {
+        http.match(() => true);
+        TestBed.resetTestingModule();
+    });
+
+    it("says the server's sentence above the page and offers no Save, even after an edit", () => {
+        const f = open(WHY, false);
+        expect(el(f).querySelector('[data-test="docx-read-only"]')?.textContent).toContain(WHY);
+        f.componentInstance.onContentChange('<p>an edit</p>');
+        f.detectChanges();
+        expect(saveButton(f)?.disabled).toBe(true);
+        f.componentInstance.save();
+        expect(http.match(r => r.method === 'PUT')).toEqual([]);
+    });
+
+    it('drawn in a host, tells the host why and registers no save', () => {
+        open(WHY, true);
+        expect(host!.refused).toHaveBeenCalledWith(WHY);
+        expect(host!.register).not.toHaveBeenCalled();
+    });
+
+    it('with no reason, opens editable as before', () => {
+        const f = open(null, true);
+        expect(el(f).querySelector('[data-test="docx-read-only"]')).toBeNull();
+        expect(host!.register).toHaveBeenCalledTimes(1);
+        expect(host!.refused).not.toHaveBeenCalled();
+    });
+});
