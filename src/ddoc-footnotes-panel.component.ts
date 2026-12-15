@@ -61,7 +61,7 @@ export interface FootnoteRow {
                 </span>
                 @if (!rows().length) {
                     <span class="ddoc-notes__empty">
-                        None yet — the toolbar's footnote button adds one at the caret.
+                        None yet. The toolbar's footnote button adds one at the caret.
                     </span>
                 }
             </div>

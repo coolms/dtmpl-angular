@@ -140,6 +140,16 @@ describe('DtmplEditorDialogComponent -- saves over the version it read', () => {
         return (fixture.nativeElement.querySelector('.dtmpl-editor-dialog__notice')?.textContent ?? '').replace(/\s+/g, ' ').trim();
     }
 
+    it('the header names the file alone and the footer shows no media type', () => {
+        const editor = open();
+        serve();
+        editor.detectChanges();
+
+        const title = (editor.nativeElement.querySelector('.dtmpl-editor-dialog__title').textContent ?? '').trim();
+        expect(title).toBe('en.dtmpl');
+        expect(editor.nativeElement.querySelector('.dtmpl-editor-dialog__status').textContent.trim()).toBe('');
+    });
+
     it('saves naming the version it read, and the next save names the version that save answered', () => {
         const editor = open();
         serve();
