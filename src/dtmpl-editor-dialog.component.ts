@@ -77,7 +77,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
             <div class="dtmpl-editor-dialog__header">
                 <span class="dtmpl-editor-dialog__title">
                     <i class="bi bi-file-earmark-code"></i>
-                    {{ target().path }}
+                    {{ fileName() }}
                 </span>
                 <div class="dtmpl-editor-dialog__actions">
                     @if (dirty()) {
@@ -259,7 +259,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                      defaults to it. -->
                 @if (isDdoc() && ddocPage()) {
                     <div class="dtmpl-editor-dialog__paper"
-                         [title]="paperLabel() + ' — applies to the whole document'">
+                         [title]="paperLabel() + '. Applies to the whole document.'">
                         <label class="dtmpl-editor-dialog__paper-label" for="ddoc-page-size">Page</label>
                         <select id="ddoc-page-size"
                                 class="cms-select cms-select-sm"
@@ -613,7 +613,7 @@ export class DtmplEditorDialogComponent {
     /** Editor -> preview feed; debounced in the constructor. */
     private readonly previewFeed$ = new Subject<string>();
     readonly statusText    = computed(() =>
-        this.loading() ? 'Loading…' : `${this.node.mimeType ?? 'text/x-dtmpl'}`
+        this.loading() ? 'Loading…' : ''
     );
 
     /**
@@ -1577,7 +1577,8 @@ export class DtmplEditorDialogComponent {
             });
     }
 
-    private fileName(): string {
+    /** The file's name alone, as the header shows it: the folder it is in is not the editor's to show. */
+    protected fileName(): string {
         return this.target().path.split('/').pop() ?? this.node.name;
     }
 
