@@ -9,6 +9,9 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
+- **What a Word file loses is said once**: where the server names it in a whole sentence, the line is that sentence, with
+  how many times it was met. Before, the sentence was followed by itself again.
+
 - **A Word file the server opens read-only stays read-only**: when the server answers a reason (`readOnlyReason`: it
   holds floating tables, anchored images or shapes, text boxes it cannot yet keep through a save), the editor says the
   sentence above the page, edits nothing and offers no Save; drawn in a host, it tells the host why instead of
