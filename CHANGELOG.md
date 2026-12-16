@@ -9,6 +9,8 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
+- **Drawn in a host page, the document editor names the file once**: the host's bar does, and its own title is left out.
+
 - **What a Word file loses is said once**: where the server names it in a whole sentence, the line is that sentence, with
   how many times it was met. Before, the sentence was followed by itself again.
 
