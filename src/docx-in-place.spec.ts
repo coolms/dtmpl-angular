@@ -49,4 +49,10 @@ describe('A .docx edited in place', () => {
         expect(lossLines({ source: 'part', losses }), 'the earlier spelling of our own part').toEqual([]);
         expect(lossLines({ source: 'from-package', losses: [] })).toEqual([]);
     });
+
+    it('a dropped thing the server says in a whole sentence is that sentence once, with how often it was met', () => {
+        const sentence = 'A paragraph indent was dropped; the text now starts at the margin.';
+        expect(lossLines({ source: 'from-package', losses: [{ what: sentence, count: 1, reason: sentence, kept: false }] })).toEqual([sentence]);
+        expect(lossLines({ source: 'from-package', losses: [{ what: sentence, count: 3, reason: sentence, kept: false }] })).toEqual([`${sentence} (3 times)`]);
+    });
 });
