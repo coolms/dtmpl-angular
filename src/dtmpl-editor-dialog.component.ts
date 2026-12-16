@@ -366,6 +366,9 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
         }
         /* Drawn in a host page: the page draws the bar, and the editor fills what it is given. */
         .dtmpl-editor-dialog.dtmpl-editor-dialog--hosted { width: 100%; height: 100%; max-width: none; max-height: none; border-radius: 0; }
+        /* The host's bar names the file. */
+        .dtmpl-editor-dialog--hosted .dtmpl-editor-dialog__title { display: none; }
+        .dtmpl-editor-dialog--hosted .dtmpl-editor-dialog__actions { margin-left: auto; }
         .dtmpl-editor-dialog--fullscreen {
             width: 100vw; height: 100vh;
             border-radius: 0;
