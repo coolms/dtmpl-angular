@@ -21,7 +21,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject, catchError, debounceTime, firstValueFrom, map, of, switchMap } from 'rxjs';
 import { AuthoringContextDto, AuthoringContextService, CmsContextFrameComponent, ConfirmDialogService, NativeDialogService, ToastService, VfsWriteAccessService, UnsavedChangesService, VfsNodeDto } from '@coolms/ui-angular';
 import { CoolmsEditorComponent, type KeptRemoveRequest, type PageGeometry } from '@coolms/editor-angular';
-import { EDITOR_HOST, HostedSaveRefused } from '@coolms/ui-angular';
+import { CmsSplitButtonComponent, EDITOR_HOST, HostedSaveRefused, type HostedCommand } from '@coolms/ui-angular';
 import {
     DDOC_CUSTOM_SIZE,
     DDOC_DOCUMENT_MIME,
@@ -78,12 +78,35 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
     changeDetection: ChangeDetectionStrategy.OnPush,
     imports: [
         CoolmsEditorComponent, CmsContextFrameComponent, PdfViewerComponent, FormsModule,
-        CmsLoaderComponent, DdocFootnotesPanelComponent, NgTemplateOutlet, CdkConnectedOverlay, CdkOverlayOrigin,
+        CmsLoaderComponent, DdocFootnotesPanelComponent, NgTemplateOutlet, CdkConnectedOverlay, CdkOverlayOrigin, CmsSplitButtonComponent,
     ],
     template: `
         <div class="dtmpl-editor-dialog" [class.dtmpl-editor-dialog--fullscreen]="fullscreen()"
              [class.dtmpl-editor-dialog--hosted]="host !== null"
              [class.dtmpl-editor-dialog--narrow]="narrow()">
+            @if (narrow()) {
+            <!-- Page setup of a narrow screen opens here: at the top, at the end. -->
+            <span class="dtmpl-editor-dialog__options-origin" cdkOverlayOrigin #optionsOrigin="cdkOverlayOrigin"></span>
+            <ng-template cdkConnectedOverlay
+                         [cdkConnectedOverlayOrigin]="optionsOrigin"
+                         [cdkConnectedOverlayOpen]="optionsOpen()"
+                         [cdkConnectedOverlayPositions]="optionsPositions"
+                         [cdkConnectedOverlayPush]="true"
+                         [cdkConnectedOverlayViewportMargin]="8"
+                         [cdkConnectedOverlayHasBackdrop]="true"
+                         cdkConnectedOverlayBackdropClass="cdk-overlay-transparent-backdrop"
+                         (backdropClick)="optionsOpen.set(false)"
+                         (detach)="optionsOpen.set(false)"
+                         (overlayKeydown)="onOptionsKey($event)">
+                <div class="dtmpl-editor-dialog__options" role="group" aria-label="Page setup" data-test="page-setup-panel">
+                    <ng-container *ngTemplateOutlet="paper" />
+                </div>
+            </ng-template>
+
+            }
+
+            <!-- In a host page that draws the commands in its own bar there is no row here. -->
+            @if (ownHeader) {
             <div class="dtmpl-editor-dialog__header">
                 <span class="dtmpl-editor-dialog__title">
                     <i class="bi bi-file-earmark-code"></i>
@@ -93,63 +116,10 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                     @if (dirty()) {
                         <span class="dtmpl-editor-dialog__dirty">unsaved changes</span>
                     }
-                    @if (documentPreview()) {
-                        <!-- Downloads what is ON SCREEN, unsaved edits included:
-                             it runs the same composer as the preview, so the
-                             file matches what the author is looking at. -->
-                        <button class="cms-btn cms-btn-sm"
-                                [disabled]="downloading()"
-                                title="Download as Word (.docx)"
-                                (click)="downloadAs('docx')">
-                            <i class="bi bi-file-earmark-word"></i>
-                        </button>
-                        <button class="cms-btn cms-btn-sm"
-                                [disabled]="downloading()"
-                                title="Download as PDF"
-                                (click)="downloadAs('pdf')">
-                            <i class="bi bi-file-earmark-pdf"></i>
-                        </button>
+                    @if (!narrow() && downloads().length > 0) {
+                        <cms-split-button label="Download" menuLabel="Download" [menuOnly]="true" data-test="document-download"
+                                          [items]="downloads()" (chosen)="runCommand($event)" />
                     }
-                    <button class="cms-btn cms-btn-sm"
-                            [class.cms-btn-primary]="preview()"
-                            [title]="previewTitle()"
-                            (click)="preview.set(!preview())">
-                        <i class="bi bi-layout-split"></i>
-                    </button>
-                    @if (narrow() && (isDdoc() || hasPaper())) {
-                        <!-- On a phone the notes and the page setup leave the bottom to the page: they are in this menu. -->
-                        <button type="button" class="cms-btn cms-btn-sm" data-test="document-options"
-                                cdkOverlayOrigin #optionsOrigin="cdkOverlayOrigin"
-                                title="Document options" aria-label="Document options" aria-haspopup="true"
-                                [attr.aria-expanded]="optionsOpen()"
-                                (click)="optionsOpen.set(!optionsOpen())">
-                            <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
-                        </button>
-                        <ng-template cdkConnectedOverlay
-                                     [cdkConnectedOverlayOrigin]="optionsOrigin"
-                                     [cdkConnectedOverlayOpen]="optionsOpen()"
-                                     [cdkConnectedOverlayPositions]="optionsPositions"
-                                     [cdkConnectedOverlayPush]="true"
-                                     [cdkConnectedOverlayViewportMargin]="8"
-                                     [cdkConnectedOverlayHasBackdrop]="true"
-                                     cdkConnectedOverlayBackdropClass="cdk-overlay-transparent-backdrop"
-                                     (backdropClick)="optionsOpen.set(false)"
-                                     (detach)="optionsOpen.set(false)"
-                                     (overlayKeydown)="onOptionsKey($event)">
-                            <div class="dtmpl-editor-dialog__options" role="group" aria-label="Document options"
-                                 data-test="document-options-panel">
-                                @if (isDdoc()) {
-                                    <button type="button" class="cms-btn cms-btn-sm" data-test="document-options-notes"
-                                            [attr.aria-pressed]="notesOpen()" (click)="toggleNotes()">
-                                        {{ notesOpen() ? 'Hide footnotes' : 'Footnotes' }}
-                                        @if (noteCount() > 0) { ({{ noteCount() }}) }
-                                    </button>
-                                }
-                                <ng-container *ngTemplateOutlet="paper" />
-                            </div>
-                        </ng-template>
-                    }
-                    <!-- Hosted, the page is the editor's whole space and its bar closes it. -->
                     @if (host === null) {
                         <button class="cms-btn cms-btn-sm" title="Toggle fullscreen"
                                 (click)="fullscreen.set(!fullscreen())">
@@ -157,12 +127,19 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                                [class.bi-fullscreen]="!fullscreen()"
                                [class.bi-fullscreen-exit]="fullscreen()"></i>
                         </button>
+                    }
+                    @if (narrow() && commands().length > 0) {
+                        <cms-split-button label="" menuLabel="More" menuIcon="bi-three-dots" [menuOnly]="true" data-test="document-more"
+                                          [items]="commands()" (chosen)="runCommand($event)" />
+                    }
+                    @if (host === null) {
                         <button class="cms-btn cms-btn-sm" (click)="close()">
                             <i class="bi bi-x-lg"></i>
                         </button>
                     }
                 </div>
             </div>
+            }
 
             @if (notice(); as n) {
                 <div class="dtmpl-editor-dialog__notice" role="alert">
@@ -219,8 +196,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
             }
 
             <div class="dtmpl-editor-dialog__body"
-                 [class.dtmpl-editor-dialog__body--split]="preview() && !narrow()"
-                 [class.dtmpl-editor-dialog__body--preview-only]="preview() && narrow()">
+                 [class.dtmpl-editor-dialog__body--split]="preview() && !narrow()">
                 @if (loading()) {
                     <!-- The SAME mark the canvas shows while it paginates. Two
                          different indicators back to back read as two separate
@@ -248,7 +224,11 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                             (keptRemoveRequested)="onKeptRemove($event)"
                             [preserveDocumentFormatting]="isDdoc()"
                             [readOnly]="(host?.readOnly() ?? false) || readOnlyReason() !== null"
-                            [contentAdapter]="isDdoc() ? null : dtmplAdapter" />
+                            [contentAdapter]="isDdoc() ? null : dtmplAdapter">
+                            @if (!narrow() && sheet() !== null) {
+                                <span cmsEditorView><ng-container *ngTemplateOutlet="sideBySide" /></span>
+                            }
+                        </coolms-editor>
                         <!-- Only a .ddoc has anywhere to keep a note's BODY: a
                              .dtmpl is a fragment of flow HTML with no map to
                              put one in. The insert button is gated to the same
@@ -261,7 +241,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                                 (remove)="onFootnoteRemove($event)" />
                         }
                     </div>
-                    @if (preview()) {
+                    @if (preview() && !narrow()) {
                         <!-- The pane shows the preview the FILE is for. A document
                              template becomes a .docx, so the site's stylesheets
                              would answer the wrong question there; everything else
@@ -295,6 +275,16 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                     }
                 }
             </div>
+
+            <!-- Beside the zoom of a paged document; a file without pages has no zoom and shows it in the bar below. -->
+            <ng-template #sideBySide>
+                <button type="button" class="cms-btn cms-btn-sm" data-test="document-side-by-side"
+                        [class.cms-btn-primary]="preview()" [attr.aria-pressed]="preview()"
+                        [title]="previewTitle()" [attr.aria-label]="previewTitle()"
+                        (click)="preview.set(!preview())">
+                    <i class="bi bi-layout-split" aria-hidden="true"></i>
+                </button>
+            </ng-template>
 
             <ng-template #paper>
                 <!-- Paper lives in the status bar, the way a word processor
@@ -384,6 +374,9 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
 
                 @if (!narrow()) {
                     <ng-container *ngTemplateOutlet="paper" />
+                    @if (sheet() === null && !loading()) {
+                        <ng-container *ngTemplateOutlet="sideBySide" />
+                    }
                 }
 
                 @if (host === null) {
@@ -417,6 +410,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
          * + flex chain avoids the extra-vertical-scroll glitch we hit with
          * the smaller 85vh box. */
         .dtmpl-editor-dialog {
+            position: relative;
             display: flex; flex-direction: column;
             width: min(90vw, 1200px);
             height: min(90vh, 860px);
@@ -429,6 +423,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
         /* The host's bar names the file. */
         .dtmpl-editor-dialog--hosted .dtmpl-editor-dialog__title { display: none; }
         .dtmpl-editor-dialog--hosted .dtmpl-editor-dialog__actions { margin-left: auto; }
+        .dtmpl-editor-dialog__options-origin { position: absolute; top: 0; right: 8px; width: 1px; height: 1px; }
         .dtmpl-editor-dialog--fullscreen {
             width: 100vw; height: 100vh;
             border-radius: 0;
@@ -580,11 +575,10 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
             flex-shrink: 0;
             font-size: .8125rem;
         }
-        /* A phone: nothing at the bottom when the host's bar saves, and the preview in place of the editor, not beside it. */
+        /* A phone: nothing at the bottom when the host's bar saves. */
         .dtmpl-editor-dialog__footer--empty { display: none; }
         .dtmpl-editor-dialog--narrow .dtmpl-editor-dialog__header { padding: 4px 8px; }
         .dtmpl-editor-dialog--narrow .dtmpl-editor-dialog__actions .cms-btn { min-width: 40px; min-height: 40px; justify-content: center; }
-        .dtmpl-editor-dialog__body--preview-only .dtmpl-editor-dialog__pane:not(.dtmpl-editor-dialog__pane--preview) { display: none; }
         .dtmpl-editor-dialog__options {
             display: flex; flex-direction: column; gap: 8px;
             box-sizing: border-box; width: 280px; max-width: calc(100vw - 16px);
@@ -749,6 +743,8 @@ export class DtmplEditorDialogComponent {
     /** The window as wide as a phone: what stands at the bottom is in a menu. */
     readonly narrow = signal(false);
     protected readonly optionsOpen = signal(false);
+    /** This window draws its own header: it is a dialog, or its host page draws no commands. */
+    protected readonly ownHeader = this.host?.offer === undefined;
     /** The notes shown on a phone, asked for in the menu. */
     readonly notesOpen = signal(false);
     protected readonly noteCount = computed(() => Object.keys(this.ddocFootnotes()).length);
@@ -760,9 +756,26 @@ export class DtmplEditorDialogComponent {
     private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
     protected readonly releaseOptions = inject(FloatingMenus).track(() => this.optionsOpen(), () => this.optionsOpen.set(false));
 
-    protected toggleNotes(): void {
-        this.notesOpen.update(open => !open);
-        this.optionsOpen.set(false);
+    protected readonly downloads = computed(() => this.commands().filter(c => c.place === 'download'));
+    /** What can be done with the file beside editing it: a host page draws these in its bar, this window in its own. */
+    protected readonly commands = computed((): readonly HostedCommand[] => {
+        const waiting = this.downloading() ? 'The file is being prepared.' : null;
+        const count = this.noteCount();
+        return [
+            ...(this.documentPreview() ? [
+                { id: 'download-docx', label: 'Download as Word', place: 'download' as const, disabledReason: waiting, run: () => this.downloadAs('docx') },
+                { id: 'download-pdf', label: 'Download as PDF', place: 'download' as const, disabledReason: waiting, run: () => this.downloadAs('pdf') },
+            ] : []),
+            ...(this.isDdoc() ? [{
+                id: 'footnotes', label: this.notesOpen() ? 'Hide footnotes' : count > 0 ? `Footnotes (${count})` : 'Footnotes',
+                place: 'more' as const, run: () => this.notesOpen.update(open => !open),
+            }] : []),
+            ...(this.isDdoc() || this.hasPaper() ? [{ id: 'page-setup', label: 'Page setup', place: 'more' as const, run: () => this.optionsOpen.set(true) }] : []),
+        ];
+    });
+
+    protected runCommand(id: string): void {
+        this.commands().find(c => c.id === id)?.run();
     }
 
     protected onOptionsKey(event: KeyboardEvent): void {
@@ -926,6 +939,7 @@ export class DtmplEditorDialogComponent {
 
     constructor() {
         this.followWidth();
+        this.host?.offer?.(this.commands);
         // Said when the file is edited, not while it is only read, and the first time alone.
         effect(() => {
             const line = this.mayMove();
