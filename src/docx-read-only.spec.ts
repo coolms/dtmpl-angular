@@ -28,7 +28,7 @@ describe('DtmplEditorDialogComponent -- a .docx the server opens read-only', () 
     let http: HttpTestingController;
     let host: { readOnly: WritableSignal<boolean>; changed: Mock; refused: Mock; register: Mock } | null;
 
-    function open(readOnlyReason: string | null, hosted: boolean) {
+    function open(readOnlyReason: string | null, hosted: boolean, placed: string[] = []) {
         host = hosted ? { readOnly: signal(false), changed: vi.fn(), refused: vi.fn(), register: vi.fn() } : null;
         TestBed.configureTestingModule({
             imports: [HttpClientTestingModule, DtmplEditorDialogComponent, NgxsModule.forRoot([AppConfigState])],
@@ -55,7 +55,7 @@ describe('DtmplEditorDialogComponent -- a .docx the server opens read-only', () 
         const fixture = TestBed.createComponent(DtmplEditorDialogComponent);
         fixture.detectChanges();
         for (const req of http.match(r => r.method === 'GET' && r.urlWithParams.endsWith(READ))) {
-            req.flush({ sections: [], footnotes: {}, contentHash: 'v1', source: 'from-package', losses: [], readOnlyReason });
+            req.flush({ sections: [], footnotes: {}, contentHash: 'v1', source: 'from-package', losses: [], readOnlyReason, placed });
         }
         fixture.detectChanges();
         return fixture;
@@ -65,6 +65,7 @@ describe('DtmplEditorDialogComponent -- a .docx the server opens read-only', () 
     const saveButton = (f: ReturnType<typeof open>): HTMLButtonElement | undefined =>
         (Array.from(el(f).querySelectorAll('button')) as HTMLButtonElement[]).find(b => /Save/.test(b.textContent ?? ''));
 
+    beforeEach(() => localStorage.removeItem('coolms.docx.placed-seen'));
     afterEach(() => {
         http.match(() => true);
         TestBed.resetTestingModule();
@@ -84,6 +85,23 @@ describe('DtmplEditorDialogComponent -- a .docx the server opens read-only', () 
         open(WHY, true);
         expect(host!.refused).toHaveBeenCalledWith(WHY);
         expect(host!.register).not.toHaveBeenCalled();
+    });
+
+    it('drawn in a host, leaves the sentence to the host\'s bar: never the same words twice', () => {
+        expect(el(open(WHY, true)).textContent).not.toContain(WHY);
+    });
+
+    it('a file with floating tables opens for editing, with one line, the first time', () => {
+        const f = open(null, true, ['tables']);
+        expect(host!.register).toHaveBeenCalledTimes(1);
+        expect(el(f).querySelector('[data-test="docx-placed"]')?.textContent?.trim()).toBe('Floating tables may move when you edit.');
+        http.match(() => true);
+        TestBed.resetTestingModule();
+        expect(el(open(null, true, ['tables'])).querySelector('[data-test="docx-placed"]')).toBeNull();
+    });
+
+    it('says only why it is read only where it is, and nothing about moving', () => {
+        expect(el(open(WHY, false, ['tables', 'textBoxes'])).querySelector('[data-test="docx-placed"]')).toBeNull();
     });
 
     it('with no reason, opens editable as before', () => {
