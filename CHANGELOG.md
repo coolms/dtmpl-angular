@@ -9,6 +9,8 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
+- The description and the README name the files the editor opens today: `.dtmpl` templates and Word documents.
+
 - **A document window as narrow as a phone gives its space to the page**: the footnotes and the page setup are in a menu
   at the top, and the preview is drawn in place of the editor, not beside it.
 

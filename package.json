@@ -1,7 +1,7 @@
 {
   "name": "@coolms/dtmpl-angular",
   "version": "2.0.0-alpha.1",
-  "description": "The CoolMS DTMPL editor for Angular: the dialog that edits .dtmpl and .ddoc sources over the CoolMS editor bridge, the native document format's sections and footnotes, and the paper and preview services around them.",
+  "description": "The CoolMS DTMPL editor for Angular: the dialog that edits .dtmpl templates and Word documents (.docx, .dotx) over the CoolMS editor bridge, with their sections and footnotes, and the paper and preview services around them.",
   "license": "MIT",
   "author": {
     "name": "Dmitry Popov",
