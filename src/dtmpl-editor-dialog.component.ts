@@ -743,6 +743,8 @@ export class DtmplEditorDialogComponent {
     readonly readOnlyReason = signal<string | null>(null);
     /** What may move in a file holding things placed on the page, in one line; the first time the file is opened here. */
     readonly placed = signal<string | null>(null);
+    /** The same line for the file open, whether or not it was shown before. */
+    private readonly mayMove = signal<string | null>(null);
 
     /** The window as wide as a phone: what stands at the bottom is in a menu. */
     readonly narrow = signal(false);
@@ -924,6 +926,15 @@ export class DtmplEditorDialogComponent {
 
     constructor() {
         this.followWidth();
+        // Said when the file is edited, not while it is only read, and the first time alone.
+        effect(() => {
+            const line = this.mayMove();
+            if (line === null || (this.host?.readOnly() ?? false)) return;
+            untracked(() => {
+                this.mayMove.set(null);
+                if (firstTimePlaced(this.node.id)) this.placed.set(line);
+            });
+        });
         // beforeunload half of the guard: the per-dialog confirm
         // cannot see a tab close or a reload. Disposed with the component, so
         // a closed editor stops voting.
@@ -1160,7 +1171,7 @@ export class DtmplEditorDialogComponent {
                     const read = payload as Partial<DocxRead>;
                     this.readOnlyReason.set(read.readOnlyReason ?? null);
                     const line = read.readOnlyReason ? null : placedLine(read.placed ?? []);
-                    this.placed.set(line !== null && firstTimePlaced(this.node.id) ? line : null);
+                    this.mayMove.set(line);
                     this.editorContent.set(
                         joinDdocSections(payload.sections),
                     );

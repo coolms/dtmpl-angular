@@ -28,8 +28,8 @@ describe('DtmplEditorDialogComponent -- a .docx the server opens read-only', () 
     let http: HttpTestingController;
     let host: { readOnly: WritableSignal<boolean>; changed: Mock; refused: Mock; register: Mock } | null;
 
-    function open(readOnlyReason: string | null, hosted: boolean, placed: string[] = []) {
-        host = hosted ? { readOnly: signal(false), changed: vi.fn(), refused: vi.fn(), register: vi.fn() } : null;
+    function open(readOnlyReason: string | null, hosted: boolean, placed: string[] = [], reading = false) {
+        host = hosted ? { readOnly: signal(reading), changed: vi.fn(), refused: vi.fn(), register: vi.fn() } : null;
         TestBed.configureTestingModule({
             imports: [HttpClientTestingModule, DtmplEditorDialogComponent, NgxsModule.forRoot([AppConfigState])],
             providers: [
@@ -98,6 +98,14 @@ describe('DtmplEditorDialogComponent -- a .docx the server opens read-only', () 
         http.match(() => true);
         TestBed.resetTestingModule();
         expect(el(open(null, true, ['tables'])).querySelector('[data-test="docx-placed"]')).toBeNull();
+    });
+
+    it('while the file is only read the line waits, and comes with the first edit mode', () => {
+        const f = open(null, true, ['tables'], true);
+        expect(el(f).querySelector('[data-test="docx-placed"]')).toBeNull();
+        host!.readOnly.set(false);
+        f.detectChanges();
+        expect(el(f).querySelector('[data-test="docx-placed"]')?.textContent).toContain('may move when you edit');
     });
 
     it('says only why it is read only where it is, and nothing about moving', () => {
