@@ -9,6 +9,9 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
+- The downloads are in a Download menu. Drawn in a host page, the editor hands them to the page's bar and draws no row of its own. On a narrow screen one menu holds the downloads, the footnotes and the page setup.
+- The side by side preview is switched beside the zoom, and is not offered on a narrow screen.
+
 - The description and the README name the files the editor opens today: `.dtmpl` templates and Word documents.
 
 - **A document window as narrow as a phone gives its space to the page**: the footnotes and the page setup are in a menu

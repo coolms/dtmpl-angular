@@ -1,7 +1,7 @@
 import { vi } from 'vitest';
 import type { Mock } from 'vitest';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
-import { NO_ERRORS_SCHEMA, signal, type WritableSignal } from '@angular/core';
+import { NO_ERRORS_SCHEMA, signal, type Signal, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { DialogRef, DIALOG_DATA } from '@angular/cdk/dialog';
 import { NgxsModule, Store } from '@ngxs/store';
@@ -9,7 +9,7 @@ import { of } from 'rxjs';
 import { AppConfigState, ErrorHandlerService } from '@coolms/core-angular';
 import {
     AuthoringContextService, ConfirmDialogService, EDITOR_HOST, NativeDialogService, ToastService,
-    UnsavedChangesService, VfsWriteAccessService,
+    UnsavedChangesService, VfsWriteAccessService, type HostedCommand,
 } from '@coolms/ui-angular';
 import { DtmplEditorDialogComponent } from './dtmpl-editor-dialog.component';
 import { DocumentPageSizeService } from './document-page-size.service';
@@ -26,10 +26,10 @@ const WHY = 'This document has floating tables. Editing here would move them, so
  */
 describe('DtmplEditorDialogComponent -- a .docx the server opens read-only', () => {
     let http: HttpTestingController;
-    let host: { readOnly: WritableSignal<boolean>; changed: Mock; refused: Mock; register: Mock } | null;
+    let host: { readOnly: WritableSignal<boolean>; changed: Mock; refused: Mock; register: Mock; offer?: Mock } | null;
 
-    function open(readOnlyReason: string | null, hosted: boolean, placed: string[] = [], reading = false) {
-        host = hosted ? { readOnly: signal(reading), changed: vi.fn(), refused: vi.fn(), register: vi.fn() } : null;
+    function open(readOnlyReason: string | null, hosted: boolean, placed: string[] = [], reading = false, offer?: Mock) {
+        host = hosted ? { readOnly: signal(reading), changed: vi.fn(), refused: vi.fn(), register: vi.fn(), ...(offer ? { offer } : {}) } : null;
         TestBed.configureTestingModule({
             imports: [HttpClientTestingModule, DtmplEditorDialogComponent, NgxsModule.forRoot([AppConfigState])],
             providers: [
@@ -64,6 +64,26 @@ describe('DtmplEditorDialogComponent -- a .docx the server opens read-only', () 
     const el = (f: ReturnType<typeof open>): HTMLElement => f.nativeElement as HTMLElement;
     const saveButton = (f: ReturnType<typeof open>): HTMLButtonElement | undefined =>
         (Array.from(el(f).querySelectorAll('button')) as HTMLButtonElement[]).find(b => /Save/.test(b.textContent ?? ''));
+
+    it('hands its commands to a host that draws them, and draws no row of its own', () => {
+        const offer = vi.fn();
+        const f = open(null, true, [], false, offer);
+        expect(el(f).querySelector('.dtmpl-editor-dialog__header')).toBeNull();
+        const commands = offer.mock.calls[0]![0] as Signal<readonly HostedCommand[]>;
+        expect(commands().map(c => [c.place, c.label])).toEqual([
+            ['download', 'Download as Word'], ['download', 'Download as PDF'], ['more', 'Footnotes'], ['more', 'Page setup'],
+        ]);
+        commands().find(c => c.id === 'footnotes')!.run();
+        expect(commands().find(c => c.id === 'footnotes')!.label).toBe('Hide footnotes');
+        f.componentInstance.downloading.set(true);
+        expect(commands()[0]!.disabledReason).toBe('The file is being prepared.');
+    });
+
+    it('keeps its own row as a dialog, and in a host that draws no commands', () => {
+        expect(el(open(null, false)).querySelector('.dtmpl-editor-dialog__header')).not.toBeNull();
+        TestBed.resetTestingModule();
+        expect(el(open(null, true)).querySelector('.dtmpl-editor-dialog__header')).not.toBeNull();
+    });
 
     beforeEach(() => localStorage.removeItem('coolms.docx.placed-seen'));
     afterEach(() => {
