@@ -9,6 +9,13 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
+- **A document window as narrow as a phone gives its space to the page**: the footnotes and the page setup are in a menu
+  at the top, and the preview is drawn in place of the editor, not beside it.
+
+- **A file with things placed on the page opens for editing**, with one line the first time ("Floating tables may move
+  when you edit."), from the kinds the server names (`placed`). Why a file is read only is said once: in the host's bar
+  where there is one, else above the page.
+
 - **Drawn in a host page, the document editor names the file once**: the host's bar does, and its own title is left out.
 
 - **What a Word file loses is said once**: where the server names it in a whole sentence, the line is that sentence, with

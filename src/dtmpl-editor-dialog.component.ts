@@ -2,6 +2,8 @@ import {
     ChangeDetectionStrategy,
     Component,
     DestroyRef,
+    ElementRef,
+    afterNextRender,
     computed,
     effect,
     inject,
@@ -10,7 +12,9 @@ import {
     viewChild,
 } from '@angular/core';
 import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { CdkConnectedOverlay, CdkOverlayOrigin, type ConnectedPosition } from '@angular/cdk/overlay';
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { Store } from '@ngxs/store';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -34,6 +38,7 @@ import {
     type DdocPaperSize,
     type DdocPayload,
     type DdocSectionEdit,
+    type DocxRead,
 } from './ddoc-document.service';
 import {
     DocumentPageSizeService,
@@ -44,10 +49,14 @@ import { DocumentPreviewService } from './document-preview.service';
 import { PdfViewerComponent } from '@coolms/pdf-angular';
 import { DdocFootnotesPanelComponent } from './ddoc-footnotes-panel.component';
 import { DTMPL_CONTENT_ADAPTER } from './dtmpl-content-adapter';
+import { firstTimePlaced, placedLine } from './placed-things';
 import { HiddenFromVisitorsFile, hiddenFromVisitorsMessage, hiddenFromVisitorsOf } from './hidden-from-visitors';
 import {
-    AppConfigState, CmsLoaderComponent, declaredTypeOf, ErrorHandlerService, refusalWords,
+    AppConfigState, CmsLoaderComponent, FloatingMenus, declaredTypeOf, ErrorHandlerService, refusalWords,
 } from '@coolms/core-angular';
+
+/** Narrower than this many pixels, the window is a phone's. */
+const NARROW_PX = 640;
 
 /** The declared refusals of a .ddoc copy that mean no copy can be made from the original at all. */
 const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gone', '/errors/document/version-not-kept'];
@@ -69,11 +78,12 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
     changeDetection: ChangeDetectionStrategy.OnPush,
     imports: [
         CoolmsEditorComponent, CmsContextFrameComponent, PdfViewerComponent, FormsModule,
-        CmsLoaderComponent, DdocFootnotesPanelComponent,
+        CmsLoaderComponent, DdocFootnotesPanelComponent, NgTemplateOutlet, CdkConnectedOverlay, CdkOverlayOrigin,
     ],
     template: `
         <div class="dtmpl-editor-dialog" [class.dtmpl-editor-dialog--fullscreen]="fullscreen()"
-             [class.dtmpl-editor-dialog--hosted]="host !== null">
+             [class.dtmpl-editor-dialog--hosted]="host !== null"
+             [class.dtmpl-editor-dialog--narrow]="narrow()">
             <div class="dtmpl-editor-dialog__header">
                 <span class="dtmpl-editor-dialog__title">
                     <i class="bi bi-file-earmark-code"></i>
@@ -106,6 +116,39 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                             (click)="preview.set(!preview())">
                         <i class="bi bi-layout-split"></i>
                     </button>
+                    @if (narrow() && (isDdoc() || hasPaper())) {
+                        <!-- On a phone the notes and the page setup leave the bottom to the page: they are in this menu. -->
+                        <button type="button" class="cms-btn cms-btn-sm" data-test="document-options"
+                                cdkOverlayOrigin #optionsOrigin="cdkOverlayOrigin"
+                                title="Document options" aria-label="Document options" aria-haspopup="true"
+                                [attr.aria-expanded]="optionsOpen()"
+                                (click)="optionsOpen.set(!optionsOpen())">
+                            <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
+                        </button>
+                        <ng-template cdkConnectedOverlay
+                                     [cdkConnectedOverlayOrigin]="optionsOrigin"
+                                     [cdkConnectedOverlayOpen]="optionsOpen()"
+                                     [cdkConnectedOverlayPositions]="optionsPositions"
+                                     [cdkConnectedOverlayPush]="true"
+                                     [cdkConnectedOverlayViewportMargin]="8"
+                                     [cdkConnectedOverlayHasBackdrop]="true"
+                                     cdkConnectedOverlayBackdropClass="cdk-overlay-transparent-backdrop"
+                                     (backdropClick)="optionsOpen.set(false)"
+                                     (detach)="optionsOpen.set(false)"
+                                     (overlayKeydown)="onOptionsKey($event)">
+                            <div class="dtmpl-editor-dialog__options" role="group" aria-label="Document options"
+                                 data-test="document-options-panel">
+                                @if (isDdoc()) {
+                                    <button type="button" class="cms-btn cms-btn-sm" data-test="document-options-notes"
+                                            [attr.aria-pressed]="notesOpen()" (click)="toggleNotes()">
+                                        {{ notesOpen() ? 'Hide footnotes' : 'Footnotes' }}
+                                        @if (noteCount() > 0) { ({{ noteCount() }}) }
+                                    </button>
+                                }
+                                <ng-container *ngTemplateOutlet="paper" />
+                            </div>
+                        </ng-template>
+                    }
                     <!-- Hosted, the page is the editor's whole space and its bar closes it. -->
                     @if (host === null) {
                         <button class="cms-btn cms-btn-sm" title="Toggle fullscreen"
@@ -145,7 +188,17 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                 </div>
             }
 
-            @if (readOnlyReason(); as why) {
+            @if (placed(); as line) {
+                <div class="dtmpl-editor-dialog__losses" role="status" data-test="docx-placed">
+                    <i class="bi bi-info-circle" aria-hidden="true"></i>
+                    <div>{{ line }}</div>
+                    <button type="button" class="cms-btn cms-btn-sm" aria-label="Close this note" title="Close"
+                            (click)="placed.set(null)"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                </div>
+            }
+
+            <!-- Drawn in a host page, its bar says why: never the same words in two places. -->
+            @if (host === null && readOnlyReason(); as why) {
                 <div class="dtmpl-editor-dialog__losses" role="status" data-test="docx-read-only">
                     <i class="bi bi-lock" aria-hidden="true"></i>
                     <div>{{ why }}</div>
@@ -166,7 +219,8 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
             }
 
             <div class="dtmpl-editor-dialog__body"
-                 [class.dtmpl-editor-dialog__body--split]="preview()">
+                 [class.dtmpl-editor-dialog__body--split]="preview() && !narrow()"
+                 [class.dtmpl-editor-dialog__body--preview-only]="preview() && narrow()">
                 @if (loading()) {
                     <!-- The SAME mark the canvas shows while it paginates. Two
                          different indicators back to back read as two separate
@@ -199,7 +253,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                              .dtmpl is a fragment of flow HTML with no map to
                              put one in. The insert button is gated to the same
                              surface for the same reason. -->
-                        @if (isDdoc()) {
+                        @if (isDdoc() && (!narrow() || notesOpen())) {
                             <app-ddoc-footnotes-panel
                                 [footnotes]="ddocFootnotes()"
                                 [referenced]="referencedNotes()"
@@ -242,9 +296,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                 }
             </div>
 
-            <div class="dtmpl-editor-dialog__footer">
-                <span class="dtmpl-editor-dialog__status">{{ statusText() }}</span>
-
+            <ng-template #paper>
                 <!-- Paper lives in the status bar, the way a word processor
                      shows it: it describes the document rather than acting on
                      it, so it does not belong among the toolbar's verbs. Only
@@ -324,6 +376,14 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                             }
                         </select>
                     </div>
+                }
+            </ng-template>
+
+            <div class="dtmpl-editor-dialog__footer" [class.dtmpl-editor-dialog__footer--empty]="narrow() && host !== null && !loading()">
+                <span class="dtmpl-editor-dialog__status">{{ statusText() }}</span>
+
+                @if (!narrow()) {
+                    <ng-container *ngTemplateOutlet="paper" />
                 }
 
                 @if (host === null) {
@@ -520,6 +580,22 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
             flex-shrink: 0;
             font-size: .8125rem;
         }
+        /* A phone: nothing at the bottom when the host's bar saves, and the preview in place of the editor, not beside it. */
+        .dtmpl-editor-dialog__footer--empty { display: none; }
+        .dtmpl-editor-dialog--narrow .dtmpl-editor-dialog__header { padding: 4px 8px; }
+        .dtmpl-editor-dialog--narrow .dtmpl-editor-dialog__actions .cms-btn { min-width: 40px; min-height: 40px; justify-content: center; }
+        .dtmpl-editor-dialog__body--preview-only .dtmpl-editor-dialog__pane:not(.dtmpl-editor-dialog__pane--preview) { display: none; }
+        .dtmpl-editor-dialog__options {
+            display: flex; flex-direction: column; gap: 8px;
+            box-sizing: border-box; width: 280px; max-width: calc(100vw - 16px);
+            max-height: 60vh; overflow-y: auto; padding: 12px;
+            color: var(--cms-text); background: var(--cms-surface);
+            border: 1px solid var(--cms-border); border-radius: var(--cms-radius);
+            box-shadow: var(--cms-shadow-lg);
+        }
+        .dtmpl-editor-dialog__options .cms-btn { min-height: 40px; }
+        .dtmpl-editor-dialog__options .dtmpl-editor-dialog__paper { flex-direction: column; align-items: stretch; margin: 0; }
+        .dtmpl-editor-dialog__options .dtmpl-editor-dialog__paper .cms-select { min-height: 40px; font-size: 1rem; }
         .dtmpl-editor-dialog__dirty { color: var(--cms-warning-text); font-size: .75rem; }
         .dtmpl-editor-dialog__readonly {
             display: inline-flex; align-items: center; gap: 4px;
@@ -665,6 +741,47 @@ export class DtmplEditorDialogComponent {
     readonly losses = signal<readonly string[]>([]);
     /** Why the server opens this file read-only (floating objects it cannot yet keep through a save), or null. */
     readonly readOnlyReason = signal<string | null>(null);
+    /** What may move in a file holding things placed on the page, in one line; the first time the file is opened here. */
+    readonly placed = signal<string | null>(null);
+
+    /** The window as wide as a phone: what stands at the bottom is in a menu. */
+    readonly narrow = signal(false);
+    protected readonly optionsOpen = signal(false);
+    /** The notes shown on a phone, asked for in the menu. */
+    readonly notesOpen = signal(false);
+    protected readonly noteCount = computed(() => Object.keys(this.ddocFootnotes()).length);
+    protected readonly hasPaper = computed(() => this.documentPreview() && this.paperPath() !== '');
+    protected readonly optionsPositions: ConnectedPosition[] = [
+        { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top', offsetY: 4 },
+        { originX: 'end', originY: 'top', overlayX: 'end', overlayY: 'bottom', offsetY: -4 },
+    ];
+    private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
+    protected readonly releaseOptions = inject(FloatingMenus).track(() => this.optionsOpen(), () => this.optionsOpen.set(false));
+
+    protected toggleNotes(): void {
+        this.notesOpen.update(open => !open);
+        this.optionsOpen.set(false);
+    }
+
+    protected onOptionsKey(event: KeyboardEvent): void {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        this.optionsOpen.set(false);
+    }
+
+    /** Follows the window's own width: a dialog, a page, and a phone turned on its side. */
+    private followWidth(): void {
+        if (typeof ResizeObserver !== 'function') return;
+        const observer = new ResizeObserver(entries => {
+            const width = entries.at(-1)?.contentRect.width ?? 0;
+            if (width > 0) this.narrow.set(width < NARROW_PX);
+        });
+        this.destroyRef.onDestroy(() => observer.disconnect());
+        afterNextRender(() => {
+            const drawn = this.element.nativeElement.querySelector('.dtmpl-editor-dialog');
+            if (drawn !== null) observer.observe(drawn);
+        });
+    }
 
     /**
      * The stored document, kept so a save can send back one section per
@@ -806,6 +923,7 @@ export class DtmplEditorDialogComponent {
     private readonly docFeed$ = new Subject<string>();
 
     constructor() {
+        this.followWidth();
         // beforeunload half of the guard: the per-dialog confirm
         // cannot see a tab close or a reload. Disposed with the component, so
         // a closed editor stops voting.
@@ -1039,7 +1157,10 @@ export class DtmplEditorDialogComponent {
                     this.notice.set(payload.contentHash ? null : 'unversioned');
                     this.ddocPayload.set(payload);
                     this.losses.set(lossLines(payload));
-                    this.readOnlyReason.set((payload as { readOnlyReason?: string | null }).readOnlyReason ?? null);
+                    const read = payload as Partial<DocxRead>;
+                    this.readOnlyReason.set(read.readOnlyReason ?? null);
+                    const line = read.readOnlyReason ? null : placedLine(read.placed ?? []);
+                    this.placed.set(line !== null && firstTimePlaced(this.node.id) ? line : null);
                     this.editorContent.set(
                         joinDdocSections(payload.sections),
                     );
