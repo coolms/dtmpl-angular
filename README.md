@@ -1,8 +1,9 @@
 # @coolms/dtmpl-angular
 
-The CoolMS DTMPL editor for Angular: the dialog that edits `.dtmpl` and
-`.ddoc` sources over the CoolMS editor bridge, the native document format's
-sections and footnotes, and the paper and preview services around them.
+The CoolMS DTMPL editor for Angular: the dialog that edits `.dtmpl`
+templates and Word documents (`.docx`, `.dotx`) over the CoolMS editor bridge,
+with their sections and footnotes, and the paper and preview services around
+them.
 
 DTMPL is the platform's template language, and several modules edit it - a
 page, a document template, a mail body, a form's confirmation. The editor for
@@ -31,9 +32,9 @@ export const appConfig: ApplicationConfig = {
 };
 ```
 
-That registers the dialog with `FileEditorRegistry` for `text/x-dtmpl` and for
-`application/x-coolms-document+json`, so double-clicking either kind of file in
-the file manager opens it.
+That registers the dialog with `FileEditorRegistry` for DTMPL templates
+(`text/x-dtmpl`) and for Word documents and templates, so double-clicking such a
+file in the file manager opens it.
 
 ### The widget translation is the host's
 
@@ -47,17 +48,19 @@ translation when nothing provides one:
 { provide: DTMPL_CONTENT_ADAPTER, useExisting: MyDtmplContentAdapter }
 ```
 
-## The native document format
+## Word documents
 
-`.ddoc` is a JSON document whose body carries the same DTMPL tokens. This
-package holds its mime (`DDOC_DOCUMENT_MIME`), the section join and split the
-editor serialises across page breaks, the footnote references and the paper
-rules (`DdocDocumentService`), the footnotes panel, and the two services that
-ask the server for page sizes and for a paper-accurate preview.
+A `.docx` or `.dotx` is edited in place and keeps its format: the server reads it
+into sections the editor can draw, and writes the edits back into the same file;
+what the editor cannot edit stays in the file as it is. This package holds the
+section join and split the editor serialises across page breaks, the footnote
+references and the paper rules (`DdocDocumentService`), the footnotes panel, and
+the two services that ask the server for page sizes and for a paper-accurate
+preview.
 
 ## Tests
 
-This package has no test runner of its own, so CI finds no tests in it: only typecheck, lint and build guard it here, and a check of "the same number of tests before and after" proves nothing for it. Its 3 spec files run in the admin suite of [coolms/theme-admin](https://github.com/coolms/theme-admin), which compiles this package from source. A change here is tested there, not by this repository's CI.
+This package has no test runner of its own, so CI finds no tests in it: only typecheck, lint and build guard it here, and a check of "the same number of tests before and after" proves nothing for it. Its spec files run in the admin suite of [coolms/theme-admin](https://github.com/coolms/theme-admin), which compiles this package from source. A change here is tested there, not by this repository's CI.
 
 ## Status
 
