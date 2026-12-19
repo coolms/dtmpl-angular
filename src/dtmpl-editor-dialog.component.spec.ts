@@ -454,6 +454,21 @@ describe('DtmplEditorDialogComponent -- a .ddoc saves over the version it read',
         return (fixture.nativeElement.querySelector('.dtmpl-editor-dialog__notice')?.textContent ?? '').replace(/\s+/g, ' ').trim();
     }
 
+    it('shows the footnotes only where the document has some, or once they are opened from the menu', () => {
+        const doc = open();
+        serve();
+        doc.detectChanges();
+        const panel = (): Element | null => doc.nativeElement.querySelector('app-ddoc-footnotes-panel');
+        expect(panel()).toBeNull();
+        doc.componentInstance.notesOpen.set(true);
+        doc.detectChanges();
+        expect(panel()).not.toBeNull();
+        doc.componentInstance.notesOpen.set(false);
+        doc.componentInstance.ddocFootnotes.set({ '1': 'A note.' });
+        doc.detectChanges();
+        expect(panel()).not.toBeNull();
+    });
+
     it('saves naming the version it read, then the version that save answered', () => {
         const doc = open();
         serve();

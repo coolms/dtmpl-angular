@@ -38,8 +38,7 @@ import {
     type DdocPaperSize,
     type DdocPayload,
     type DdocSectionEdit,
-    type DocxRead,
-} from './ddoc-document.service';
+    type DocxRead, paragraphStylesOf } from './ddoc-document.service';
 import {
     DocumentPageSizeService,
     type DocumentPageSizeDto,
@@ -223,6 +222,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                             (contentChange)="onContentChange($event)"
                             (keptRemoveRequested)="onKeptRemove($event)"
                             [preserveDocumentFormatting]="isDdoc()"
+                            [paragraphStyles]="paragraphStyles()"
                             [readOnly]="(host?.readOnly() ?? false) || readOnlyReason() !== null"
                             [contentAdapter]="isDdoc() ? null : dtmplAdapter">
                             @if (!narrow() && sheet() !== null) {
@@ -233,7 +233,8 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                              .dtmpl is a fragment of flow HTML with no map to
                              put one in. The insert button is gated to the same
                              surface for the same reason. -->
-                        @if (isDdoc() && (!narrow() || notesOpen())) {
+                        <!-- The footnotes only where there are some, or where the person opened them (Footnotes, in the menu). -->
+                        @if (isDdoc() && (notesOpen() || (!narrow() && noteCount() > 0))) {
                             <app-ddoc-footnotes-panel
                                 [footnotes]="ddocFootnotes()"
                                 [referenced]="referencedNotes()"
@@ -735,6 +736,8 @@ export class DtmplEditorDialogComponent {
     readonly losses = signal<readonly string[]>([]);
     /** Why the server opens this file read-only (floating objects it cannot yet keep through a save), or null. */
     readonly readOnlyReason = signal<string | null>(null);
+    /** The file's own paragraph styles, for the editor's style list; none for a file that names none. */
+    readonly paragraphStyles = signal<readonly { id: string; name: string }[]>([]);
     /** What may move in a file holding things placed on the page, in one line; the first time the file is opened here. */
     readonly placed = signal<string | null>(null);
     /** The same line for the file open, whether or not it was shown before. */
@@ -1184,6 +1187,7 @@ export class DtmplEditorDialogComponent {
                     this.losses.set(lossLines(payload));
                     const read = payload as Partial<DocxRead>;
                     this.readOnlyReason.set(read.readOnlyReason ?? null);
+                    this.paragraphStyles.set(paragraphStylesOf(read));
                     const line = read.readOnlyReason ? null : placedLine(read.placed ?? []);
                     this.mayMove.set(line);
                     this.editorContent.set(
