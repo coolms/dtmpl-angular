@@ -67,7 +67,24 @@ export type DocxRead = DdocRead & {
     readonly placed?: readonly string[];
     readonly losses?: readonly DocxLoss[];
     readonly fragments?: readonly DocxFragment[];
+    /** The file's own paragraph styles (styles.xml), for the editor's style list; hidden ones only where in use. */
+    readonly paragraphStyles?: readonly DocxParagraphStyle[];
 };
+
+/** One of a Word file's paragraph styles: its id (what `data-style` names) and the name a person reads. */
+export interface DocxParagraphStyle {
+    readonly id: string;
+    readonly name: string;
+    readonly basedOn?: string | null;
+    readonly inUse?: boolean;
+}
+
+/** The styles a read names that the editor can offer: an id and a name each, in the order read. */
+export function paragraphStylesOf(read: Partial<DocxRead>): { id: string; name: string }[] {
+    return (read.paragraphStyles ?? [])
+        .filter(s => typeof s?.id === 'string' && s.id !== '' && typeof s.name === 'string' && s.name.trim() !== '')
+        .map(s => ({ id: s.id, name: s.name.trim() }));
+}
 
 /** Whether the read came from our own verified part, whichever spelling the server used. */
 export function readFromOwnPart(source: DocxSource | undefined): boolean {

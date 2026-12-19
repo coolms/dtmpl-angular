@@ -1,4 +1,5 @@
 import { SECTION_BREAK_HTML } from '@coolms/editor-angular';
+import { paragraphStylesOf } from './ddoc-document.service';
 import { FileEditorRegistry } from '@coolms/ui-angular';
 
 import {
@@ -210,5 +211,16 @@ describe('the ddoc section join and split', () => {
 
             expect(sectionsDisagreeOnPaper(payload(section('<p>a</p>', one), section('<p>b</p>', two)))).toBe(true);
         });
+    });
+});
+
+describe("a Word file's paragraph styles", () => {
+    it('offers each style the read names by its id and name, and nothing without a name or an id', () => {
+        expect(paragraphStylesOf({ paragraphStyles: [
+            { id: 'BodyText', name: ' Body Text ', basedOn: 'Normal', inUse: true },
+            { id: '', name: 'No id' },
+            { id: 'NoName', name: '  ' },
+        ] })).toEqual([{ id: 'BodyText', name: 'Body Text' }]);
+        expect(paragraphStylesOf({})).toEqual([]);
     });
 });

@@ -9,6 +9,12 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
+- **The footnotes show only where a document has some**, or once Footnotes is chosen in the menu; a document without
+  any no longer carries an empty Footnotes panel.
+
+- **A Word file's own paragraph styles are offered in the editor**: the read's `paragraphStyles` (id and name) go to the
+  editor's style list, so a paragraph takes one of the file's styles by its id.
+
 - The downloads are in a Download menu. Drawn in a host page, the editor hands them to the page's bar and draws no row of its own. On a narrow screen one menu holds the downloads, the footnotes and the page setup.
 - The side by side preview is switched beside the zoom, and is not offered on a narrow screen.
 
