@@ -4,11 +4,11 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { DdocDocumentService, isEditedAsDocx, lossLines } from './ddoc-document.service';
 
 /**
- * A .docx edited in place: through its own endpoints, the same document as a .ddoc, saved only
+ * A .docx edited in place: through its own endpoints, as the document payload, saved only
  * over the version it was read at; read afresh, it says what could not be kept editable.
  */
 describe('A .docx edited in place', () => {
-    it('goes by extension: .docx and .dotx through the docx endpoints, a .ddoc as before', () => {
+    it('goes by extension: .docx and .dotx are Word files, a .ddoc is not', () => {
         expect(isEditedAsDocx('/docs/Offer.docx')).toBe(true);
         expect(isEditedAsDocx('/docs/Offer.DOTX')).toBe(true);
         expect(isEditedAsDocx('/docs/Offer.ddoc')).toBe(false);
@@ -29,8 +29,6 @@ describe('A .docx edited in place', () => {
         expect(save.request.headers.get('If-Match')).toBe('"v1"');
         save.flush({ contentHash: 'v2' });
 
-        api.read('/docs/Notes.ddoc').subscribe();
-        http.expectOne('/api/v1/document/ddoc/content?path=%2Fdocs%2FNotes.ddoc').flush({ sections: [] });
         http.verify();
     });
 

@@ -4,13 +4,12 @@ import type { DdocFootnoteEdits, DdocPayload, DdocSectionEdit } from '@coolms/dd
 import type { Observable } from 'rxjs';
 
 /*
- * The `.ddoc` payload types, the four mapping functions and the section-break markup are @coolms/ddoc's: one
- * copy for every client of the format, tested where it is published. Re-exported here, so an
- * import from @coolms/dtmpl-angular keeps working.
+ * The document payload a Word file is edited through (its sections, paper and footnotes), the mapping functions and
+ * the section-break markup are @coolms/ddoc's: one copy for every client, tested where it is published. Re-exported
+ * here, so an import from @coolms/dtmpl-angular keeps working. The `.ddoc` file itself is no longer opened.
  */
 export {
     DDOC_CUSTOM_SIZE,
-    DDOC_DOCUMENT_MIME,
     joinDdocSections,
     referencedFootnoteIds,
     sectionsDisagreeOnPaper,
@@ -242,7 +241,6 @@ export class DdocDocumentService {
      * save (with If-Match: a save without it is refused, 428), plus where the read came from and what was lost.
      */
     private url(action: string, path: string): string {
-        const format = isEditedAsDocx(path) ? 'docx' : 'ddoc';
-        return `/api/v1/document/${format}/${action}?path=${encodeURIComponent(path)}`;
+        return `/api/v1/document/docx/${action}?path=${encodeURIComponent(path)}`;
     }
 }

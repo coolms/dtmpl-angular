@@ -1,7 +1,7 @@
 import { ApplicationInitStatus } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FileEditorRegistry, type VfsNodeDto } from '@coolms/ui-angular';
-import { DDOC_DOCUMENT_MIME, DOCX_MIME, DOTX_MIME } from './ddoc-document.service';
+import { DOCX_MIME, DOTX_MIME } from './ddoc-document.service';
 import { DtmplEditorDialogComponent } from './dtmpl-editor-dialog.component';
 import { provideDtmplEditors } from './provide-dtmpl-editors';
 
@@ -24,9 +24,9 @@ describe('provideDtmplEditors', () => {
     /** A file node as the file manager hands one to the registry. */
     const file = (mimeType: string): VfsNodeDto => ({ mimeType, type: 'file', name: 'x', path: '/x' } as VfsNodeDto);
 
-    it('answers for a dtmpl body and for the native document, with the same dialog', () => {
+    it('answers for a dtmpl body with the dialog, and no longer for a .ddoc (decided 2026-12-18)', () => {
         expect(FileEditorRegistry.resolve(file('text/x-dtmpl'))?.component).toBe(DtmplEditorDialogComponent);
-        expect(FileEditorRegistry.resolve(file(DDOC_DOCUMENT_MIME))?.component).toBe(DtmplEditorDialogComponent);
+        expect(FileEditorRegistry.hasEditorForMime('application/x-coolms-document+json')).toBe(false);
     });
 
     it('answers for a Word document and a Word template, edited in place by the same dialog', () => {
@@ -36,11 +36,8 @@ describe('provideDtmplEditors', () => {
         expect(FileEditorRegistry.hasEditorForMime(DOTX_MIME)).toBe(true);
     });
 
-    it('registers the native document EXACTLY, because its wildcard resolves to nothing', () => {
-        // `application/*` is what the registry would fall back to, and nothing
-        // registers it - so an exact entry is the only way a .ddoc opens here
-        // instead of in the code editor, which is where it landed before.
+    it('registers the Word types EXACTLY, because their wildcard resolves to nothing', () => {
+        // `application/*` is what the registry would fall back to, and nothing registers it.
         expect(FileEditorRegistry.hasEditorForMime('application/*')).toBe(false);
-        expect(FileEditorRegistry.hasEditorForMime(DDOC_DOCUMENT_MIME)).toBe(true);
     });
 });

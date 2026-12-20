@@ -9,6 +9,10 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
+- **A .ddoc is no longer opened** (decided 2026-12-18): the dialog and its service edit `.docx` and `.dotx` (and
+  `.dtmpl`); the .ddoc registration, its address and its MIME export are gone. The document payload a Word file is
+  edited through stays @coolms/ddoc's.
+
 - **The footnotes show only where a document has some**, or once Footnotes is chosen in the menu; a document without
   any no longer carries an empty Footnotes panel.
 

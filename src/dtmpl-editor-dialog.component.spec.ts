@@ -12,7 +12,7 @@ import {
     VfsWriteAccessService,
 } from '@coolms/ui-angular';
 import { DtmplEditorDialogComponent } from './dtmpl-editor-dialog.component';
-import { DDOC_DOCUMENT_MIME } from './ddoc-document.service';
+import { DOCX_MIME } from './ddoc-document.service';
 import { DocumentPageSizeService } from './document-page-size.service';
 import { DocumentPreviewService } from './document-preview.service';
 
@@ -343,18 +343,18 @@ describe('DtmplEditorDialogComponent -- saves over the version it read', () => {
 });
 
 /**
- * A `.ddoc` that could not be read leaves no editor to save from.
+ * A Word file that could not be read leaves no editor to save from.
  *
  * Its save sends the sections by position, so an empty editor saved over a document whose read failed would have
  * replaced its first section with whatever was typed into the blank. The read failing, the dialog shows no editor, Save
  * is off, and Reload is the way back.
  */
-describe('DtmplEditorDialogComponent -- a .ddoc that could not be read', () => {
-    const DDOC = '/api/v1/document/ddoc/content?path=%2Fdocs%2Freport.ddoc';
+describe('DtmplEditorDialogComponent -- a Word file that could not be read', () => {
+    const CONTENT = '/api/v1/document/docx/content?path=%2Fdocs%2Freport.docx';
     let httpMock: HttpTestingController;
 
     beforeEach(() => {
-        configure({ id: 'd1', path: '/docs/report.ddoc', name: 'report.ddoc', mimeType: DDOC_DOCUMENT_MIME, permissions: { write: true } },
+        configure({ id: 'd1', path: '/docs/report.docx', name: 'report.docx', mimeType: DOCX_MIME, permissions: { write: true } },
             { input: () => Promise.resolve(null) }, () => true);
         httpMock = TestBed.inject(HttpTestingController);
     });
@@ -364,7 +364,7 @@ describe('DtmplEditorDialogComponent -- a .ddoc that could not be read', () => {
     it('no editor, no Save, and a save asked for anyway writes nothing', () => {
         const editor = TestBed.createComponent(DtmplEditorDialogComponent);
         editor.detectChanges();
-        httpMock.expectOne(DDOC).flush({ title: 'Server Error' }, { status: 500, statusText: 'Server Error' });
+        httpMock.expectOne(CONTENT).flush({ title: 'Server Error' }, { status: 500, statusText: 'Server Error' });
         editor.detectChanges();
 
         const text = (editor.nativeElement.querySelector('.dtmpl-editor-dialog__notice')?.textContent ?? '').replace(/\s+/g, ' ');
@@ -373,21 +373,21 @@ describe('DtmplEditorDialogComponent -- a .ddoc that could not be read', () => {
 
         editor.componentInstance.onContentChange('<p>typed into an empty editor</p>');
         editor.componentInstance.save();
-        httpMock.expectNone(DDOC);
+        httpMock.expectNone(CONTENT);
     });
 });
 
 /**
- * A `.ddoc` saves only over the version it was read at.
+ * A Word file saves only over the version it was read at.
  *
  * The read answers the version; every save sends it as If-Match; a newer version is refused (412) and a document gone
  * is not made again (404), and the editor says so. Save as a copy asks the server to compose the copy from the
  * original AT the version read plus the edits, so no edit made since is merged in. The fake keeps one document (one
  * section's body is enough here) and every version it has had, the way the server keeps a revision per content hash.
  */
-describe('DtmplEditorDialogComponent -- a .ddoc saves over the version it read', () => {
-    const DDOC = '/api/v1/document/ddoc/content?path=%2Fdocs%2Freport.ddoc';
-    const COPY = '/api/v1/document/ddoc/copy?path=%2Fdocs%2Freport%20(copy).ddoc&from=%2Fdocs%2Freport.ddoc';
+describe('DtmplEditorDialogComponent -- a Word file saves over the version it read', () => {
+    const CONTENT = '/api/v1/document/docx/content?path=%2Fdocs%2Freport.docx';
+    const COPY = '/api/v1/document/docx/copy?path=%2Fdocs%2Freport%20(copy).docx&from=%2Fdocs%2Freport.docx';
     let httpMock: HttpTestingController;
     let copyName: string | null;
     let stored: { html: string; hash: string; deleted: boolean };
@@ -395,11 +395,11 @@ describe('DtmplEditorDialogComponent -- a .ddoc saves over the version it read',
     let saves: number;
 
     beforeEach(() => {
-        copyName = 'report (copy).ddoc';
+        copyName = 'report (copy).docx';
         stored = { html: '<p>opening text</p>', hash: 'd1', deleted: false };
         revisions = { d1: '<p>opening text</p>' };
         saves = 0;
-        configure({ id: 'd1', path: '/docs/report.ddoc', name: 'report.ddoc', mimeType: DDOC_DOCUMENT_MIME, permissions: { write: true } },
+        configure({ id: 'd1', path: '/docs/report.docx', name: 'report.docx', mimeType: DOCX_MIME, permissions: { write: true } },
             { input: () => Promise.resolve(copyName) }, () => true);
         httpMock = TestBed.inject(HttpTestingController);
     });
@@ -415,7 +415,7 @@ describe('DtmplEditorDialogComponent -- a .ddoc saves over the version it read',
     });
 
     function serve(): void {
-        for (const req of httpMock.match(DDOC)) {
+        for (const req of httpMock.match(CONTENT)) {
             if (req.request.method === 'GET') {
                 req.flush(read(stored.html, stored.hash));
                 continue;
@@ -474,14 +474,14 @@ describe('DtmplEditorDialogComponent -- a .ddoc saves over the version it read',
         serve();
         edit(doc, '<p>first</p>');
         doc.componentInstance.save();
-        const first = httpMock.expectOne(DDOC);
+        const first = httpMock.expectOne(CONTENT);
         expect(first.request.method).toBe('PUT');
         expect(first.request.headers.get('If-Match')).toBe('"d1"');
         first.flush({ contentHash: 'd2' });
 
         edit(doc, '<p>second</p>');
         doc.componentInstance.save();
-        const second = httpMock.expectOne(DDOC);
+        const second = httpMock.expectOne(CONTENT);
         expect(second.request.headers.get('If-Match')).toBe('"d2"');
         second.flush({ contentHash: 'd3' });
     });
@@ -526,14 +526,14 @@ describe('DtmplEditorDialogComponent -- a .ddoc saves over the version it read',
         expect(copy.request.method).toBe('POST');
         expect(copy.request.headers.get('If-Match'), 'the version the editor read, not the newest').toBe('"d1"');
         expect(copy.request.body.sections[0].html).toBe('<p>mine</p>');
-        copy.flush({ path: '/docs/report (copy).ddoc', contentHash: 'c1' }, { status: 201, statusText: 'Created' });
+        copy.flush({ path: '/docs/report (copy).docx', contentHash: 'c1' }, { status: 201, statusText: 'Created' });
         doc.detectChanges();
         expect(notice(doc)).toBe('');
         expect(stored.html, 'the original is untouched').toBe('<p>someone else</p>');
 
         edit(doc, '<p>more</p>');
         doc.componentInstance.save();
-        const next = httpMock.expectOne('/api/v1/document/ddoc/content?path=%2Fdocs%2Freport%20(copy).ddoc');
+        const next = httpMock.expectOne('/api/v1/document/docx/content?path=%2Fdocs%2Freport%20(copy).docx');
         expect(next.request.headers.get('If-Match')).toBe('"c1"');
         next.flush({ contentHash: 'c2' });
     });
@@ -579,20 +579,20 @@ describe('DtmplEditorDialogComponent -- a .ddoc saves over the version it read',
         expect(notice(doc)).toContain('Download as .docx keeps your edits');
         expect(notice(doc)).not.toContain('Save as a copy');
         doc.componentInstance.save();
-        httpMock.expectNone(DDOC);
+        httpMock.expectNone(CONTENT);
         httpMock.expectNone(COPY);
         expect(doc.componentInstance.editorContent()).toBe('<p>late edit</p>');
     });
 
     it('a read that names no version: nothing is saved over the document, and no copy can be made of it', () => {
         const doc = open();
-        httpMock.expectOne(DDOC).flush(read('<p>opening text</p>', null));
+        httpMock.expectOne(CONTENT).flush(read('<p>opening text</p>', null));
         doc.detectChanges();
         expect(notice(doc)).toContain('could not be read');
 
         edit(doc, '<p>mine</p>');
         doc.componentInstance.save();
-        httpMock.expectNone(DDOC);
+        httpMock.expectNone(CONTENT);
         httpMock.expectNone(COPY);
     });
 });
@@ -662,7 +662,7 @@ describe('DtmplEditorDialogComponent -- removing a kept fragment asks first', ()
     let remove: Mock;
 
     function dialogAnswering(yes: boolean): DtmplEditorDialogComponent {
-        configure({ id: 'n1', path: '/docs/Offer.ddoc', name: 'Offer.ddoc', mimeType: 'application/x-ddoc', permissions: { write: true } },
+        configure({ id: 'n1', path: '/docs/Offer.docx', name: 'Offer.docx', mimeType: DOCX_MIME, permissions: { write: true } },
             { input: () => Promise.resolve(null) }, () => true);
         open = vi.fn().mockReturnValue(of(yes));
         // The module is already in use (configure reads the store): the provided stub is given its open() in place.
@@ -714,7 +714,7 @@ describe('DtmplEditorDialogComponent -- a .docx says what could not be kept', ()
             { what: 'Text box', count: 1, reason: 'a save from the editor drops it', kept: false },
             { what: 'Chart', count: 2, reason: 'kept, not editable here', kept: true },
         ] });
-        expect(d.isDdoc()).toBe(true);
+        expect(d.isWordFile()).toBe(true);
         expect(d.losses()).toEqual(['Chart ×2: kept as they are, not editable here', 'Text box: a save from the editor drops it']);
     });
 

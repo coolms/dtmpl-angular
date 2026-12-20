@@ -24,7 +24,6 @@ import { CoolmsEditorComponent, type KeptRemoveRequest, type PageGeometry } from
 import { CmsSplitButtonComponent, EDITOR_HOST, HostedSaveRefused, type HostedCommand } from '@coolms/ui-angular';
 import {
     DDOC_CUSTOM_SIZE,
-    DDOC_DOCUMENT_MIME,
     isEditedAsDocx,
     lossLines,
     DdocDocumentService,
@@ -57,7 +56,7 @@ import {
 /** Narrower than this many pixels, the window is a phone's. */
 const NARROW_PX = 640;
 
-/** The declared refusals of a .ddoc copy that mean no copy can be made from the original at all. */
+/** The declared refusals of a Word file's copy that mean no copy can be made from the original at all. */
 const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gone', '/errors/document/version-not-kept'];
 
 /**
@@ -209,7 +208,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                     <div class="dtmpl-editor-dialog__pane dtmpl-editor-dialog__pane--unreadable"></div>
                 } @else {
                     <div class="dtmpl-editor-dialog__pane">
-                        <!-- A .ddoc needs no content adapter: the seam hands
+                        <!-- A Word file needs no content adapter: the seam hands
                              over editor HTML already, and the projection back
                              to the model happens on the server. It DOES need
                              the units a stored document carries - underline, a
@@ -221,20 +220,20 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                             [content]="editorContent()"
                             (contentChange)="onContentChange($event)"
                             (keptRemoveRequested)="onKeptRemove($event)"
-                            [preserveDocumentFormatting]="isDdoc()"
+                            [preserveDocumentFormatting]="isWordFile()"
                             [paragraphStyles]="paragraphStyles()"
                             [readOnly]="(host?.readOnly() ?? false) || readOnlyReason() !== null"
-                            [contentAdapter]="isDdoc() ? null : dtmplAdapter">
+                            [contentAdapter]="isWordFile() ? null : dtmplAdapter">
                             @if (!narrow() && sheet() !== null) {
                                 <span cmsEditorView><ng-container *ngTemplateOutlet="sideBySide" /></span>
                             }
                         </coolms-editor>
-                        <!-- Only a .ddoc has anywhere to keep a note's BODY: a
+                        <!-- Only a Word file has anywhere to keep a note's BODY: a
                              .dtmpl is a fragment of flow HTML with no map to
                              put one in. The insert button is gated to the same
                              surface for the same reason. -->
                         <!-- The footnotes only where there are some, or where the person opened them (Footnotes, in the menu). -->
-                        @if (isDdoc() && (notesOpen() || (!narrow() && noteCount() > 0))) {
+                        @if (isWordFile() && (notesOpen() || (!narrow() && noteCount() > 0))) {
                             <app-ddoc-footnotes-panel
                                 [footnotes]="ddocFootnotes()"
                                 [referenced]="referencedNotes()"
@@ -292,7 +291,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                      shows it: it describes the document rather than acting on
                      it, so it does not belong among the toolbar's verbs. Only
                      for documents and templates - a page has no paper. -->
-                <!--  A .ddoc carries its paper INSIDE the file, which is the
+                <!--  A Word file carries its paper INSIDE the file, which is the
                      whole reason the format exists, so the controls that patch
                      a Node's extras have nothing to act on here. These write
                      the FILE instead, on the next save, and every option they
@@ -300,7 +299,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                      browser converts no preset name into a measurement.
                      Applies to the whole document, the way Word's Page Setup
                      defaults to it. -->
-                @if (isDdoc() && ddocPage()) {
+                @if (isWordFile() && ddocPage()) {
                     <div class="dtmpl-editor-dialog__paper"
                          [title]="paperLabel() + '. Applies to the whole document.'">
                         <label class="dtmpl-editor-dialog__paper-label" for="ddoc-page-size">Page</label>
@@ -343,7 +342,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                         }
                     </div>
                 }
-                @if (!isDdoc() && documentPreview() && paperPath()) {
+                @if (!isWordFile() && documentPreview() && paperPath()) {
                     <div class="dtmpl-editor-dialog__paper">
                         <label class="dtmpl-editor-dialog__paper-label" for="dtmpl-page-size">Page</label>
                         <select id="dtmpl-page-size"
@@ -653,11 +652,11 @@ export class DtmplEditorDialogComponent {
     readonly notice = signal<'changed' | 'deleted' | 'unversioned' | 'unreadable' | null>(null);
 
     /**
-     * Whether Save as a copy can be offered. A `.dtmpl` copy is the editor's own bytes, always. A `.ddoc` copy is
+     * Whether Save as a copy can be offered. A `.dtmpl` copy is the editor's own bytes, always. A Word file's copy is
      * composed by the server from the original at the version read, so there is none of a document that is gone or
      * that named no version.
      */
-    readonly copyable = computed<boolean>(() => !this.isDdoc()
+    readonly copyable = computed<boolean>(() => !this.isWordFile()
         || (this.notice() !== 'deleted' && this.target().version !== null));
 
     /** Current editor content (HTML, post-adapter). The adapter handles the
@@ -714,9 +713,9 @@ export class DtmplEditorDialogComponent {
         // node predating - read it as "true only when truly present".
         const isAuthoredDocument = true === this.node.extras?.['documentNative'];
 
-        // A `.ddoc` needs no marker and no path convention: its MIME says it is
+        // A Word file needs no marker and no path convention: its extension says it is
         // a paged document, which is the point of giving it one.
-        return isTemplate || isAuthoredDocument || this.isDdoc() ? 'document-builder' : 'admin';
+        return isTemplate || isAuthoredDocument || this.isWordFile() ? 'document-builder' : 'admin';
     });
 
     /**
@@ -727,7 +726,7 @@ export class DtmplEditorDialogComponent {
      * toolbar profile - is the same editor. Only the three things that touch
      * the FILE differ, and each branches on this.
      */
-    readonly isDdoc = computed<boolean>(() => DDOC_DOCUMENT_MIME === (this.node.mimeType ?? '') || isEditedAsDocx(this.node.path));
+    readonly isWordFile = computed<boolean>(() => isEditedAsDocx(this.node.path));
 
     /**
      * What could not be kept editable when a .docx was read afresh (no part of ours, or one an outside edit made
@@ -769,11 +768,11 @@ export class DtmplEditorDialogComponent {
                 { id: 'download-docx', label: 'Download as Word', place: 'download' as const, disabledReason: waiting, run: () => this.downloadAs('docx') },
                 { id: 'download-pdf', label: 'Download as PDF', place: 'download' as const, disabledReason: waiting, run: () => this.downloadAs('pdf') },
             ] : []),
-            ...(this.isDdoc() ? [{
+            ...(this.isWordFile() ? [{
                 id: 'footnotes', label: this.notesOpen() ? 'Hide footnotes' : count > 0 ? `Footnotes (${count})` : 'Footnotes',
                 place: 'more' as const, run: () => this.notesOpen.update(open => !open),
             }] : []),
-            ...(this.isDdoc() || this.hasPaper() ? [{ id: 'page-setup', label: 'Page setup', place: 'more' as const, run: () => this.optionsOpen.set(true) }] : []),
+            ...(this.isWordFile() || this.hasPaper() ? [{ id: 'page-setup', label: 'Page setup', place: 'more' as const, run: () => this.optionsOpen.set(true) }] : []),
         ];
     });
 
@@ -811,7 +810,7 @@ export class DtmplEditorDialogComponent {
      * The paper the whole document is on, as the author has it NOW.
      *
      * Seeded from the first section and replaced by the controls below. Null
-     * until the first load lands, and for everything that is not a `.ddoc`.
+     * until the first load lands, and for everything that is not a Word file.
      */
     readonly ddocPage = signal<DdocPage | null>(null);
 
@@ -821,7 +820,7 @@ export class DtmplEditorDialogComponent {
      *  The only source of a measurement in this component. Every handler
      * below looks a row up and copies its numbers; none of them works out what
      * A4 is, or what rotating it does - that table lives once, on the server
-     * (`PageSizeResolver`), and a second copy here is the drift the `.ddoc`
+     * (`PageSizeResolver`), and a second copy here is the drift the Word file's
      * paper seam was shaped to avoid.
      */
     readonly ddocPaper = signal<DdocPaperCatalog | null>(null);
@@ -877,7 +876,7 @@ export class DtmplEditorDialogComponent {
 
     /** The note ids the body points at, in document order. */
     readonly referencedNotes = computed<readonly number[]>(
-        () => (this.isDdoc() ? referencedFootnoteIds(this.editorContent()) : []),
+        () => (this.isWordFile() ? referencedFootnoteIds(this.editorContent()) : []),
     );
 
     /** The document's paper, said in millimetres, for the status bar. */
@@ -1010,7 +1009,7 @@ export class DtmplEditorDialogComponent {
         this.docFeed$
             .pipe(
                 debounceTime(1200),
-                switchMap(html => (this.isDdoc()
+                switchMap(html => (this.isWordFile()
                     ? this.ddocs.render(this.target().path, this.ddocSectionsToSend(html), this.ddocFootnotesToSend())
                     : this.previews.render(this.node.id, html)
                 ).pipe(
@@ -1049,7 +1048,7 @@ export class DtmplEditorDialogComponent {
         if (this.downloading()) return;
         this.downloading.set(true);
 
-        const bytes$ = this.isDdoc()
+        const bytes$ = this.isWordFile()
             ? this.ddocs.download(this.target().path, this.ddocSectionsToSend(this.editorContent()), format, this.ddocFootnotesToSend())
             : this.previews.download(this.node.id, this.editorContent(), format);
 
@@ -1075,7 +1074,7 @@ export class DtmplEditorDialogComponent {
         // The server sets Content-Disposition with the Node's own name, but a
         // blob download cannot see it - the name has to be rebuilt here. Same
         // rule as the server's: replace the extension, never append to it.
-        link.download = (this.node.name ?? 'document').replace(/\.(dtmpl|ddoc)$/i, '') + '.' + format;
+        link.download = (this.node.name ?? 'document').replace(/\.(dtmpl|docx|dotx)$/i, '') + '.' + format;
         link.click();
         // Revoked on the next tick: revoking synchronously can beat the
         // browser's own read of the URL and produce an empty file.
@@ -1100,10 +1099,10 @@ export class DtmplEditorDialogComponent {
      * the paper lookup failed is worse off than one writing on a plain canvas.
      */
     private loadSheet(): void {
-        // A `.ddoc` states its own paper and `loadDdoc()` has already applied
+        // A Word file states its own paper and `loadDdoc()` has already applied
         // it. Asking the Node-extras endpoint would answer with the folder's
         // idea of the paper, which is the arrangement replaced.
-        if (this.isDdoc() || 'document-builder' !== this.profileName()) {
+        if (this.isWordFile() || 'document-builder' !== this.profileName()) {
             return;
         }
 
@@ -1171,7 +1170,7 @@ export class DtmplEditorDialogComponent {
     /**
      * The document's sections, joined for editing.
      *
-     * A `.ddoc` is a LIST of sections and the editor holds one flow, so they
+     * A Word file is a LIST of sections and the editor holds one flow, so they
      * are joined with a section-break atom and split apart again on save.
      * Showing only the first would leave the rest invisible while still saving
      * it - an author would see a document shorter than the one they have.
@@ -1397,7 +1396,7 @@ export class DtmplEditorDialogComponent {
     }
 
     private loadContent(): void {
-        if (this.isDdoc()) {
+        if (this.isWordFile()) {
             this.loadDdoc();
 
             return;
@@ -1480,7 +1479,7 @@ export class DtmplEditorDialogComponent {
             return;
         }
 
-        if (this.isDdoc()) {
+        if (this.isWordFile()) {
             this.saveDdoc();
 
             return;
@@ -1607,7 +1606,7 @@ export class DtmplEditorDialogComponent {
         this.saving.set(true);
         try {
             let next: string | null;
-            if (this.isDdoc()) {
+            if (this.isWordFile()) {
                 const res = await firstValueFrom(this.ddocs.write(
                     this.target().path, version, this.ddocSectionsToSend(this.editorContent()), this.ddocFootnotesToSend(),
                 ));
@@ -1677,7 +1676,7 @@ export class DtmplEditorDialogComponent {
         });
         if (chosen === null) return;
         const copyPath = `${dir}/${chosen.trim()}`;
-        if (this.isDdoc()) {
+        if (this.isWordFile()) {
             this.copyDdoc(copyPath, chosen.trim());
 
             return;
@@ -1705,7 +1704,7 @@ export class DtmplEditorDialogComponent {
     }
 
     /**
-     * The edits as a new `.ddoc`, composed by the server from the original at the version this editor read - so no
+     * The edits as a new Word file, composed by the server from the original at the version this editor read - so no
      * edit made since is merged in - and never over a file. The editor then edits the copy.
      */
     private copyDdoc(copyPath: string, name: string): void {

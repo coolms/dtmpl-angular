@@ -3,7 +3,6 @@ import { paragraphStylesOf } from './ddoc-document.service';
 import { FileEditorRegistry } from '@coolms/ui-angular';
 
 import {
-    DDOC_DOCUMENT_MIME,
     joinDdocSections,
     referencedFootnoteIds,
     sectionsDisagreeOnPaper,
@@ -35,30 +34,6 @@ describe('the ddoc section join and split', () => {
         page,
         headers: {},
         footers: {},
-    });
-
-    /** The backend constant this must match: `DdocReader::MIME`. */
- it('is the mime the backend stamps on a .ddoc', () => {
-        expect(DDOC_DOCUMENT_MIME).toBe('application/x-coolms-document+json');
-    });
-
-    /**
-     * Why the registration in `app.config.ts` must be EXACT.
-     *
-     *  This spec cannot assert that the registration HAPPENS: importing
-     * `app.config` for its side effects pulls the whole application graph into
-     * the karma build and takes the entire suite from passing to zero executed
-     * (see `sheet-document-editor.spec.ts`, which learned it the hard way).
-     * What is testable is the property that makes the exact entry load-bearing
-     * rather than tidy, pinned so nobody "simplifies" it into a fallback that
-     * cannot fire.
-     */
- it('cannot inherit an editor from a wildcard, so the entry must be exact', () => {
- // The resolver's ONLY fallback is the mime's first segment plus `/*`.
- expect(DDOC_DOCUMENT_MIME.split('/')[0] + '/*').toBe('application/*');
-        expect(FileEditorRegistry.hasEditorForMime('application/*')).toBe(false);
- // The `+json` suffix does not reach `application/json` either.
-        expect(DDOC_DOCUMENT_MIME).not.toBe('application/json');
     });
 
  it('joins one section to itself, with no break', () => {
