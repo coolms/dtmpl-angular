@@ -716,8 +716,13 @@ export class DtmplEditorDialogComponent {
 
         // A `.ddoc` needs no marker and no path convention: its MIME says it is
         // a paged document, which is the point of giving it one.
+        // A Word file is edited with Word's own tools (the `word` profile); a template keeps the document builder.
+        if (isEditedAsDocx(this.node.path ?? '')) return 'word';
         return isTemplate || isAuthoredDocument || this.isDdoc() ? 'document-builder' : 'admin';
     });
+
+    /** Whether the file is a paged document (a template or a Word file): its paper and its document preview. */
+    readonly paged = computed<boolean>(() => ['document-builder', 'word'].includes(this.profileName()));
 
     /**
      * Native document source, not a DTMPL fragment.
@@ -924,7 +929,7 @@ export class DtmplEditorDialogComponent {
      * whichever preview means something; no mode picker for a choice that only
      * ever has one right answer.
      */
-    readonly documentPreview = computed<boolean>(() => 'document-builder' === this.profileName());
+    readonly documentPreview = computed<boolean>(() => this.paged());
 
     /** Says which preview the toggle opens, so the button is not a mystery. */
     readonly previewTitle = computed<string>(() => this.documentPreview()
@@ -1103,7 +1108,7 @@ export class DtmplEditorDialogComponent {
         // A `.ddoc` states its own paper and `loadDdoc()` has already applied
         // it. Asking the Node-extras endpoint would answer with the folder's
         // idea of the paper, which is the arrangement replaced.
-        if (this.isDdoc() || 'document-builder' !== this.profileName()) {
+        if (this.isDdoc() || !this.paged()) {
             return;
         }
 

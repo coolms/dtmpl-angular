@@ -1,11 +1,12 @@
 import { vi } from 'vitest';
+import { DOCX_MIME } from './ddoc-document.service';
 import type { Mock } from 'vitest';
 import { HttpClientTestingModule, HttpTestingController, TestRequest } from '@angular/common/http/testing';
 import { NO_ERRORS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { NgxsModule, Store } from '@ngxs/store';
-import { of } from 'rxjs';
+import { NEVER, of } from 'rxjs';
 import { AppConfigState, ErrorHandlerService } from '@coolms/core-angular';
 import {
     AuthoringContextService, ConfirmDialogService, NativeDialogService, ToastService, UnsavedChangesService,
@@ -723,3 +724,24 @@ describe('DtmplEditorDialogComponent -- a .docx says what could not be kept', ()
         expect(d.losses()).toEqual([]);
     });
 });
+
+/** Which tools a file opens with: a Word file Word's own (`word`), a template the document builder, other text the admin's. */
+describe('DtmplEditorDialogComponent -- the profile a file opens with', () => {
+    afterEach(() => TestBed.resetTestingModule());
+    const profileOf = (node: Record<string, unknown>): { profile: string; paged: boolean } => {
+        TestBed.resetTestingModule();
+        configure({ id: 'n1', permissions: { write: true }, ...node }, { input: () => Promise.resolve(null) }, () => true);
+        // Only which profile it opens with is read here: the paper a template asks for answers nothing.
+        Object.assign(TestBed.inject(DocumentPageSizeService), { fetch: () => NEVER });
+        const dialog = TestBed.createComponent(DtmplEditorDialogComponent).componentInstance;
+        return { profile: dialog.profileName(), paged: dialog.paged() };
+    };
+
+    it('a .docx and a .dotx open with the Word tools, paged; a template with the document builder; a plain body with the admin tools', () => {
+        expect(profileOf({ path: '/docs/Offer.docx', name: 'Offer.docx', mimeType: DOCX_MIME })).toEqual({ profile: 'word', paged: true });
+        expect(profileOf({ path: '/docs/Letter.DOTX', name: 'Letter.DOTX', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.template' }).profile).toBe('word');
+        expect(profileOf({ path: '/site/.templates/invoice.dtmpl', name: 'invoice.dtmpl', mimeType: 'text/x-dtmpl' })).toEqual({ profile: 'document-builder', paged: true });
+        expect(profileOf({ path: '/site/blocks/hero.dtmpl', name: 'hero.dtmpl', mimeType: 'text/x-dtmpl' })).toEqual({ profile: 'admin', paged: false });
+    });
+});
+

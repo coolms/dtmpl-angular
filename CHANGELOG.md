@@ -9,6 +9,10 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
+- **A Word file opens with the Word tools** (profile `word`): a .docx or .dotx in the dialog has Word's marks,
+  alignment, indents, line spacing, headings, lists, quote, table, page break, footnote, math and pictures, and no code
+  block, callout, source or form field; a template keeps the document builder. Both count as paged (paper, preview).
+
 - **The footnotes show only where a document has some**, or once Footnotes is chosen in the menu; a document without
   any no longer carries an empty Footnotes panel.
 
