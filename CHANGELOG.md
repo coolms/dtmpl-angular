@@ -9,6 +9,10 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
+- **A Word file last saved by this editor says that saving again may lose formatting**, in one line above the page
+  that can be closed: when the file opens, and after a save of one left open. For the time until the server keeps
+  the formatting at every save.
+
 - **A Word file opens with the Word tools** (profile `word`): a .docx or .dotx in the dialog has Word's marks,
   alignment, indents, line spacing, headings, lists, quote, table, page break, footnote, math and pictures, and no code
   block, callout, source or form field; a template keeps the document builder. Both count as paged (paper, preview).
