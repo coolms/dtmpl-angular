@@ -9,6 +9,8 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
+- **The Word dialog hands the editor a document's tab stops and defaults**: each paragraph style's tab stops and which style is the default (`paragraphStyles[].tabs`, `.default`), the default tab interval (`defaultTabStop`) and the document's own font and size (`documentDefaults`), as the server reads them; each checked, and anything that is not one is left out. The editor then places a tab at its stop and its boxes show the values in effect.
+
 - **A Word file opens with the Word tools** (profile `word`): a .docx or .dotx in the dialog has Word's marks,
   alignment, indents, line spacing, headings, lists, quote, table, page break, footnote, math and pictures, and no code
   block, callout, source or form field; a template keeps the document builder. Both count as paged (paper, preview).

@@ -69,6 +69,10 @@ export type DocxRead = DdocRead & {
     readonly fragments?: readonly DocxFragment[];
     /** The file's own paragraph styles (styles.xml), for the editor's style list; hidden ones only where in use. */
     readonly paragraphStyles?: readonly DocxParagraphStyle[];
+    /** The document's default tab interval in twips (`w:defaultTabStop`); null where the file states none (Word's 720). */
+    readonly defaultTabStop?: number | null;
+    /** The document's own default font and size; null where the file does not state both. */
+    readonly documentDefaults?: { readonly fontFamily: string; readonly fontSizePt: number } | null;
 };
 
 /** One of a Word file's paragraph styles: its id (what `data-style` names) and the name a person reads. */
@@ -77,13 +81,43 @@ export interface DocxParagraphStyle {
     readonly name: string;
     readonly basedOn?: string | null;
     readonly inUse?: boolean;
+    /** The style's tab stops, merged up its `basedOn` chain: `kind:pos[:leader]` tokens, as `data-tabs` spells them. */
+    readonly tabs?: string;
+    /** The file's default paragraph style (`w:default`), which a paragraph with no style of its own takes. */
+    readonly default?: boolean;
 }
 
+/** The longest distance a tab stop may stand at, Word's 22 inches in twips. */
+const MAX_TAB_TWIPS = 31680;
+
 /** The styles a read names that the editor can offer: an id and a name each, in the order read. */
-export function paragraphStylesOf(read: Partial<DocxRead>): { id: string; name: string }[] {
+export function paragraphStylesOf(
+    read: Partial<DocxRead>,
+): { id: string; name: string; tabs?: string; default?: boolean }[] {
     return (read.paragraphStyles ?? [])
         .filter(s => typeof s?.id === 'string' && s.id !== '' && typeof s.name === 'string' && s.name.trim() !== '')
-        .map(s => ({ id: s.id, name: s.name.trim() }));
+        .map(s => ({
+            id: s.id,
+            name: s.name.trim(),
+            ...(s.default === true ? { default: true } : {}),
+            // The editor reads the tokens and drops one it does not know; anything but text is no stops at all.
+            ...(typeof s.tabs === 'string' && s.tabs.trim() !== '' ? { tabs: s.tabs } : {}),
+        }));
+}
+
+/** The document's default tab interval in twips, as the editor takes it; null for anything that is not one. */
+export function defaultTabStopOf(read: Partial<DocxRead>): number | null {
+    const value = read.defaultTabStop;
+    return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= MAX_TAB_TWIPS ? value : null;
+}
+
+/** The document's own default font and size, as the editor takes them; null unless both are stated. */
+export function documentDefaultsOf(read: Partial<DocxRead>): { fontFamily: string; fontSizePt: number } | null {
+    const value = read.documentDefaults;
+    if (value === null || value === undefined) return null;
+    const { fontFamily, fontSizePt } = value;
+    return typeof fontFamily === 'string' && fontFamily.trim() !== '' && typeof fontSizePt === 'number'
+        && Number.isFinite(fontSizePt) && fontSizePt > 0 ? { fontFamily: fontFamily.trim(), fontSizePt } : null;
 }
 
 /** Whether the read came from our own verified part, whichever spelling the server used. */
