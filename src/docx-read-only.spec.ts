@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { vi } from 'vitest';
 import type { Mock } from 'vitest';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
@@ -12,11 +13,12 @@ import {
     UnsavedChangesService, VfsWriteAccessService, type HostedCommand,
 } from '@coolms/ui-angular';
 import { DtmplEditorDialogComponent } from './dtmpl-editor-dialog.component';
+import { DDOC_DOCUMENT_MIME } from './ddoc-document.service';
 import { DocumentPageSizeService } from './document-page-size.service';
 import { DocumentPreviewService } from './document-preview.service';
 
 const PATH = '/docs/Desserts.docx';
-const READ = '/api/v1/document/docx/content?path=%2Fdocs%2FDesserts.docx';
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const WHY = 'This document has floating tables. Editing here would move them, so it opens read-only.';
 
 /**
@@ -28,14 +30,14 @@ describe('DtmplEditorDialogComponent -- a .docx the server opens read-only', () 
     let http: HttpTestingController;
     let host: { readOnly: WritableSignal<boolean>; changed: Mock; refused: Mock; register: Mock; offer?: Mock } | null;
 
-    function open(readOnlyReason: string | null, hosted: boolean, placed: string[] = [], reading = false, offer?: Mock) {
+    function open(readOnlyReason: string | null, hosted: boolean, placed: string[] = [], reading = false, offer?: Mock, path = PATH) {
         host = hosted ? { readOnly: signal(reading), changed: vi.fn(), refused: vi.fn(), register: vi.fn(), ...(offer ? { offer } : {}) } : null;
         TestBed.configureTestingModule({
             imports: [HttpClientTestingModule, DtmplEditorDialogComponent, NgxsModule.forRoot([AppConfigState])],
             providers: [
                 {
                     provide: DIALOG_DATA,
-                    useValue: { node: { id: 'n1', path: PATH, name: 'Desserts.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', permissions: { write: true } } },
+                    useValue: { node: { id: 'n1', path, name: path.split('/').pop(), mimeType: path.endsWith('.ddoc') ? DDOC_DOCUMENT_MIME : DOCX, permissions: { write: true } } },
                 },
                 ...(hosted ? [{ provide: EDITOR_HOST, useValue: host }] : [{ provide: DialogRef, useValue: { close: vi.fn(), disableClose: false } }]),
                 { provide: NativeDialogService, useValue: { input: () => Promise.resolve(null) } },
@@ -49,12 +51,12 @@ describe('DtmplEditorDialogComponent -- a .docx the server opens read-only', () 
                 { provide: DocumentPreviewService, useValue: {} },
             ],
         });
-        TestBed.overrideComponent(DtmplEditorDialogComponent, { set: { imports: [], schemas: [NO_ERRORS_SCHEMA] } });
+        TestBed.overrideComponent(DtmplEditorDialogComponent, { set: { imports: [NgTemplateOutlet], schemas: [NO_ERRORS_SCHEMA] } });
         TestBed.inject(Store).reset({ appConfig: { loaded: true, config: { manifest: {} } } });
         http = TestBed.inject(HttpTestingController);
         const fixture = TestBed.createComponent(DtmplEditorDialogComponent);
         fixture.detectChanges();
-        for (const req of http.match(r => r.method === 'GET' && r.urlWithParams.endsWith(READ))) {
+        for (const req of http.match(r => r.method === 'GET' && r.urlWithParams.endsWith(`/content?path=${encodeURIComponent(path)}`))) {
             req.flush({ sections: [], footnotes: {}, contentHash: 'v1', source: 'from-package', losses: [], readOnlyReason, placed });
         }
         fixture.detectChanges();
@@ -71,12 +73,55 @@ describe('DtmplEditorDialogComponent -- a .docx the server opens read-only', () 
         expect(el(f).querySelector('.dtmpl-editor-dialog__header')).toBeNull();
         const commands = offer.mock.calls[0]![0] as Signal<readonly HostedCommand[]>;
         expect(commands().map(c => [c.place, c.label])).toEqual([
-            ['download', 'Download as Word'], ['download', 'Download as PDF'], ['more', 'Footnotes'], ['more', 'Page setup'],
+            ['more', 'Footnotes'], ['more', 'Page setup'],
         ]);
         commands().find(c => c.id === 'footnotes')!.run();
         expect(commands().find(c => c.id === 'footnotes')!.label).toBe('Hide footnotes');
+    });
+
+    it('hands a host the downloads of a document the server makes files of', () => {
+        const offer = vi.fn();
+        const f = open(null, true, [], false, offer, '/docs/Offer.ddoc');
+        const commands = offer.mock.calls[0]![0] as Signal<readonly HostedCommand[]>;
+        expect(commands().map(c => [c.place, c.label])).toEqual([
+            ['download', 'Download as Word'], ['download', 'Download as PDF'], ['more', 'Footnotes'], ['more', 'Page setup'],
+        ]);
         f.componentInstance.downloading.set(true);
         expect(commands()[0]!.disabledReason).toBe('The file is being prepared.');
+    });
+
+    /** What the editor offers to do with the document beside saving it, and what a refused save says and asks for. */
+    const offered = (path: string): Record<string, unknown> => {
+        const f = open(null, false, [], false, undefined, path);
+        const seen = (test: string): boolean => el(f).querySelector(`[data-test="${test}"]`) !== null;
+        const download = seen('document-download'), below = seen('document-side-by-side');
+        f.componentInstance.sheet.set({ widthTwips: 11906, heightTwips: 16838 } as never);
+        f.detectChanges();
+        const beside = seen('document-side-by-side');
+        f.componentInstance.onContentChange('<p>mine</p>');
+        f.componentInstance.save();
+        http.expectOne(r => r.method === 'PUT').flush(null, { status: 412, statusText: 'Precondition Failed' });
+        f.detectChanges();
+        const notice = (el(f).querySelector('.dtmpl-editor-dialog__notice')?.textContent ?? '').replace(/\s+/g, ' ');
+        return { download, below, beside, copy: notice.includes('Save as a copy'), keep: /(Download as \.docx|Copy the text)[^.]*(\.docx[^.]*)?\./.exec(notice)?.[0] ?? null };
+    };
+
+    it.each(['/docs/Desserts.docx', '/docs/Letter.dotx'])('offers no download, preview or copy of a Word file: the server makes none (%s)', path => {
+        expect(offered(path)).toEqual({ download: false, below: false, beside: false, copy: false, keep: 'Copy the text you want to keep before you reload or close.' });
+    });
+
+    it('the control: a document the server makes files of keeps all of them', () => {
+        expect(offered('/docs/Offer.ddoc')).toEqual({ download: true, below: true, beside: true, copy: true, keep: null });
+    });
+
+    it('a Word file that cannot be saved over asks for no copy either: it says how the text is kept', async () => {
+        const f = open(null, false);
+        f.componentInstance.notice.set('changed');
+        f.componentInstance.save();
+        await f.componentInstance.saveAsCopy();
+        expect(http.match(r => r.method !== 'GET')).toEqual([]);
+        expect(TestBed.inject(ToastService).error).toHaveBeenCalledWith(
+            'No copy can be made of this document here', 'Copy the text you want to keep before you reload or close.');
     });
 
     it('keeps its own row as a dialog, and in a host that draws no commands', () => {

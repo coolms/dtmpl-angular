@@ -101,6 +101,14 @@ export function isEditedAsDocx(path: string): boolean {
 }
 
 /**
+ * Whether the server makes a file, a PDF or a copy out of what stands in the editor. Not of a Word file: its endpoints
+ * answer the content alone, so nothing that needs the others is offered for one.
+ */
+export function canLeaveTheEditor(path: string): boolean {
+    return !isEditedAsDocx(path);
+}
+
+/**
  * The read's losses as lines a person reads, highest count first: the server's label, its count after a
  * multiplication sign when more than one, then "kept as they are, not editable here", or for a dropped one the
  * server's own words ("Text box: a save from the editor drops it"). `what` is the server's label

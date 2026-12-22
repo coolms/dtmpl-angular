@@ -25,7 +25,7 @@ import { CmsSplitButtonComponent, EDITOR_HOST, HostedSaveRefused, type HostedCom
 import {
     DDOC_CUSTOM_SIZE,
     DDOC_DOCUMENT_MIME,
-    isEditedAsDocx,
+    canLeaveTheEditor, isEditedAsDocx,
     lossLines,
     readFromOwnPart,
     DdocDocumentService,
@@ -159,7 +159,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                         @if (n !== 'unreadable' && copyable()) {
                             <button class="cms-btn cms-btn-sm cms-btn-primary" type="button" (click)="saveAsCopy()">Save as a copy</button>
                         } @else if (n !== 'unreadable') {
-                            <span>Download as .docx keeps your edits.</span>
+                            <span data-test="keep-your-edits">{{ keepEdits() }}</span>
                         }
                     </span>
                 </div>
@@ -289,12 +289,14 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
 
             <!-- Beside the zoom of a paged document; a file without pages has no zoom and shows it in the bar below. -->
             <ng-template #sideBySide>
+                @if (hasExits()) {
                 <button type="button" class="cms-btn cms-btn-sm" data-test="document-side-by-side"
                         [class.cms-btn-primary]="preview()" [attr.aria-pressed]="preview()"
                         [title]="previewTitle()" [attr.aria-label]="previewTitle()"
                         (click)="preview.set(!preview())">
                     <i class="bi bi-layout-split" aria-hidden="true"></i>
                 </button>
+                }
             </ng-template>
 
             <ng-template #paper>
@@ -668,7 +670,15 @@ export class DtmplEditorDialogComponent {
      * that named no version.
      */
     readonly copyable = computed<boolean>(() => !this.isDdoc()
-        || (this.notice() !== 'deleted' && this.target().version !== null));
+        || (this.hasExits() && this.notice() !== 'deleted' && this.target().version !== null));
+
+    /** Whether what stands in the editor can be downloaded, previewed as a PDF and saved as a copy. */
+    protected readonly hasExits = computed<boolean>(() => canLeaveTheEditor(this.node.path ?? ''));
+
+    /** How the edits are kept where neither a save nor a copy can be made. */
+    protected readonly keepEdits = computed<string>(() => this.hasExits()
+        ? 'Download as .docx keeps your edits.'
+        : 'Copy the text you want to keep before you reload or close.');
 
     /** Current editor content (HTML, post-adapter). The adapter handles the
      *  dtmpl->HTML projection on input and HTML->dtmpl on save. */
@@ -787,7 +797,7 @@ export class DtmplEditorDialogComponent {
         const waiting = this.downloading() ? 'The file is being prepared.' : null;
         const count = this.noteCount();
         return [
-            ...(this.documentPreview() ? [
+            ...(this.documentPreview() && this.hasExits() ? [
                 { id: 'download-docx', label: 'Download as Word', place: 'download' as const, disabledReason: waiting, run: () => this.downloadAs('docx') },
                 { id: 'download-pdf', label: 'Download as PDF', place: 'download' as const, disabledReason: waiting, run: () => this.downloadAs('pdf') },
             ] : []),
@@ -1686,7 +1696,7 @@ export class DtmplEditorDialogComponent {
      */
     async saveAsCopy(): Promise<void> {
         if (!this.copyable()) {
-            this.toast.error('No copy can be made of this document here', 'Download as .docx keeps your edits.');
+            this.toast.error('No copy can be made of this document here', this.keepEdits());
 
             return;
         }
