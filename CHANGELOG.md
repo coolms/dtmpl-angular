@@ -9,10 +9,6 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
-- **A Word file last saved by this editor says that saving again may lose formatting**, in one line above the page
-  that can be closed: when the file opens, and after a save of one left open. For the time until the server keeps
-  the formatting at every save.
-
 - **A Word file offers only what the server can do with it**: Download as Word, Download as PDF, the preview beside the
   text and Save as a copy are not offered for a .docx or a .dotx, whose endpoints do not make them. Where a save is
   refused, the notice says to copy the text to be kept before reloading or closing.

@@ -27,7 +27,6 @@ import {
     DDOC_DOCUMENT_MIME,
     canLeaveTheEditor, isEditedAsDocx,
     lossLines,
-    readFromOwnPart,
     DdocDocumentService,
     joinDdocSections,
     referencedFootnoteIds,
@@ -171,15 +170,6 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                     <div>{{ line }}</div>
                     <button type="button" class="cms-btn cms-btn-sm" aria-label="Close this note" title="Close"
                             (click)="placed.set(null)"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
-                </div>
-            }
-
-            @if (savedHere()) {
-                <div class="dtmpl-editor-dialog__losses" role="status" data-test="docx-saved-here">
-                    <i class="bi bi-info-circle" aria-hidden="true"></i>
-                    <div>Saving again may lose formatting until tonight's update.</div>
-                    <button type="button" class="cms-btn cms-btn-sm" aria-label="Close this note" title="Close"
-                            (click)="savedHere.set(false)"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
                 </div>
             }
 
@@ -768,13 +758,6 @@ export class DtmplEditorDialogComponent {
     /** The same line for the file open, whether or not it was shown before. */
     private readonly mayMove = signal<string | null>(null);
 
-    /**
-     * The Word file was last saved by this editor, so another save may lose some of its formatting: said when such a
-     * file opens, and after a save of one left open. A file that opens read-only is not saved, and says nothing. Null
-     * until it is said, false once closed: a save after that does not say it again.
-     */
-    readonly savedHere = signal<boolean | null>(null);
-
     /** The window as wide as a phone: what stands at the bottom is in a menu. */
     readonly narrow = signal(false);
     protected readonly optionsOpen = signal(false);
@@ -1220,7 +1203,6 @@ export class DtmplEditorDialogComponent {
                     const read = payload as Partial<DocxRead>;
                     this.readOnlyReason.set(read.readOnlyReason ?? null);
                     this.paragraphStyles.set(paragraphStylesOf(read));
-                    this.savedHere.set(this.isWordFile() && !read.readOnlyReason && readFromOwnPart(read.source) ? true : null);
                     const line = read.readOnlyReason ? null : placedLine(read.placed ?? []);
                     this.mayMove.set(line);
                     this.editorContent.set(
@@ -1577,11 +1559,6 @@ export class DtmplEditorDialogComponent {
         return next;
     }
 
-    /** The file is a Word document or template, not one of our own documents. */
-    private isWordFile(): boolean {
-        return isEditedAsDocx(this.target().path);
-    }
-
     /** A document saved: the version it is at now, and its paper and notes stored. */
     private savedDocument(res: { contentHash?: string | null } | null): string | null {
         const next = res?.contentHash ?? null;
@@ -1595,7 +1572,6 @@ export class DtmplEditorDialogComponent {
         this.ddocPaperDirty.set(false);
         // Same contract for the notes: what was sent is stored, so the next save should mention none of them.
         this.ddocEditedNotes.set({});
-        if (this.isWordFile()) this.savedHere.update(said => said ?? true);
         this.saving.set(false);
         this.toast.success('Saved', this.fileName());
         return next;
