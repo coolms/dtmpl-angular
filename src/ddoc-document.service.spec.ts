@@ -1,5 +1,5 @@
 import { SECTION_BREAK_HTML } from '@coolms/editor-angular';
-import { paragraphStylesOf } from './ddoc-document.service';
+import { defaultTabStopOf, documentDefaultsOf, paragraphStylesOf } from './ddoc-document.service';
 import { FileEditorRegistry } from '@coolms/ui-angular';
 
 import {
@@ -222,5 +222,35 @@ describe("a Word file's paragraph styles", () => {
             { id: 'NoName', name: '  ' },
         ] })).toEqual([{ id: 'BodyText', name: 'Body Text' }]);
         expect(paragraphStylesOf({})).toEqual([]);
+    });
+
+    it("keeps each style's tab stops and which one is the default, for the editor's boxes and tabs", () => {
+        expect(paragraphStylesOf({ paragraphStyles: [
+            { id: 'Normal', name: 'Normal', default: true, tabs: 'left:6816 right:9000:dot' },
+            { id: 'Heading1', name: 'heading 1', default: false },
+            { id: 'Odd', name: 'Odd', tabs: 42 as unknown as string },
+        ] })).toEqual([
+            { id: 'Normal', name: 'Normal', default: true, tabs: 'left:6816 right:9000:dot' },
+            { id: 'Heading1', name: 'heading 1' },
+            { id: 'Odd', name: 'Odd' },
+        ]);
+    });
+});
+
+describe("a Word file's defaults, as the editor takes them", () => {
+    it('reads the default tab interval in twips, and nothing that is not one', () => {
+        expect(defaultTabStopOf({ defaultTabStop: 720 })).toBe(720);
+        for (const value of [null, undefined, 0, -5, 1.5, 40000, '720']) {
+            expect(defaultTabStopOf({ defaultTabStop: value as never }), String(value)).toBeNull();
+        }
+    });
+
+    it("reads the document's own font and size, and nothing when either is missing or not one", () => {
+        expect(documentDefaultsOf({ documentDefaults: { fontFamily: 'Calibri', fontSizePt: 11 } }))
+            .toEqual({ fontFamily: 'Calibri', fontSizePt: 11 });
+        for (const value of [null, undefined, { fontFamily: '', fontSizePt: 11 }, { fontFamily: 'Arial', fontSizePt: 0 },
+            { fontFamily: 'Arial' }, { fontSizePt: 12 }]) {
+            expect(documentDefaultsOf({ documentDefaults: value as never }), JSON.stringify(value)).toBeNull();
+        }
     });
 });
