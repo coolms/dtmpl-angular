@@ -12,7 +12,11 @@ yet; entries are written in the same commit as the work they describe.
 - **Nothing is taken as saved that was not**: text typed while a save was on its way, a late picture, a note or another
   paper counted as saved though the save did not hold it. It stays unsaved now and goes with the next save. Drawn in a
   page, which takes the file as saved after every save, the editor takes no typing while one is on its way.
-
+- **Each section of a document keeps its own paper, headers and footers when a section break is deleted, moved or
+  copied**: a save then says which section of the file each one was (`was`), and the text before a deleted break is of
+  the section after it, as in Word. They were paired by their place alone, so every section behind the break took the
+  paper and the headers of another, and the last one's were lost. Needs the @coolms/editor-angular that keeps a break's
+  value, and a server that reads `was`; with an earlier server a save is what it was.
 - **A Word file offers only what the server can do with it**: Download as Word, Download as PDF, the preview beside the
   text and Save as a copy are not offered for a .docx or a .dotx, whose endpoints do not make them. Where a save is
   refused, the notice says to copy the text to be kept before reloading or closing.
