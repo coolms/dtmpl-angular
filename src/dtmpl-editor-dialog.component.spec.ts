@@ -172,6 +172,44 @@ describe('DtmplEditorDialogComponent -- saves over the version it read', () => {
         expect(stored.content).toBe('<p>second</p>');
     });
 
+    it('edited while a save is on its way: the typing goes on, and a change made since is unsaved', () => {
+        const editor = open();
+        serve();
+        editor.detectChanges();
+        const root = (): Element => editor.nativeElement.querySelector('.dtmpl-editor-dialog');
+
+        edit(editor, '<p>first</p>');
+        click(editor, 'Save');
+        const first = httpMock.expectOne(URL);
+        expect(root().hasAttribute('inert'), 'a window of its own is not held').toBe(false);
+        edit(editor, '<p>second</p>');
+        answer(first);
+        editor.detectChanges();
+
+        expect(stored.content).toBe('<p>first</p>');
+        expect(editor.componentInstance.dirty(), 'the change made since is not stored').toBe(true);
+        click(editor, 'Save');
+        serve();
+        expect(stored.content).toBe('<p>second</p>');
+        expect(editor.componentInstance.dirty()).toBe(false);
+    });
+
+    it('closed while a save is on its way, after typing: it asks', () => {
+        const editor = open();
+        serve();
+        editor.detectChanges();
+        edit(editor, '<p>first</p>');
+        click(editor, 'Save');
+        edit(editor, '<p>second</p>');
+        const asked = vi.spyOn(TestBed.inject(ConfirmDialogService), 'confirmDiscard');
+        click(editor, 'Cancel');
+        expect(asked).toHaveBeenCalledTimes(1);
+        serve();
+        editor.detectChanges();
+        click(editor, 'Cancel');
+        expect(asked, 'the save answered, the typing is not in it').toHaveBeenCalledTimes(2);
+    });
+
     it('two sessions on one file: the second save is refused, and nothing of either is lost', () => {
         const alice = open();
         const bob = open();
@@ -277,6 +315,30 @@ describe('DtmplEditorDialogComponent -- saves over the version it read', () => {
         const next = httpMock.expectOne('https://api.test/vfs/content?path=%2Fpages%2Fabout.html%2Fen%20(copy).dtmpl');
         expect(next.request.headers.get('If-Match')).toBe('"c1"');
         next.flush({ contentHash: 'c2' });
+    });
+
+    it('a picture that arrives while a copy of a template is being made is unsaved, and goes to the copy', async () => {
+        const editor = open();
+        serve();
+        editor.detectChanges();
+        stored.hash = 'v9';
+        edit(editor, '<p>mine</p>');
+        click(editor, 'Save');
+        serve();
+        editor.detectChanges();
+        click(editor, 'Save as a copy');
+        await Promise.resolve();
+        await Promise.resolve();
+        const copy = httpMock.expectOne(BINARY);
+        edit(editor, '<p>mine<img src="/a.png"></p>');
+        copy.flush({ contentHash: 'c1' });
+        editor.detectChanges();
+        expect(editor.componentInstance.dirty()).toBe(true);
+        click(editor, 'Save');
+        const next = httpMock.expectOne('https://api.test/vfs/content?path=%2Fpages%2Fabout.html%2Fen%20(copy).dtmpl');
+        expect(next.request.body.content).toBe('<p>mine<img src="/a.png"></p>');
+        next.flush({ contentHash: 'c2' });
+        expect(editor.componentInstance.dirty()).toBe(false);
     });
 
     it('a refused copy says the server\'s declared words, naming the copy', async () => {
@@ -485,6 +547,92 @@ describe('DtmplEditorDialogComponent -- a .ddoc saves over the version it read',
         const second = httpMock.expectOne(DDOC);
         expect(second.request.headers.get('If-Match')).toBe('"d2"');
         second.flush({ contentHash: 'd3' });
+    });
+
+    it('a picture that arrives while a save is on its way is unsaved, and the next save takes it', () => {
+        const doc = open();
+        serve();
+        edit(doc, '<p>text</p>');
+        doc.componentInstance.save();
+        edit(doc, '<p>text<img src="/a.png"></p>');
+        serve();
+        doc.detectChanges();
+        expect(stored.html).toBe('<p>text</p>');
+        expect(doc.componentInstance.dirty()).toBe(true);
+        doc.componentInstance.save();
+        serve();
+        expect(stored.html).toBe('<p>text<img src="/a.png"></p>');
+        expect(doc.componentInstance.dirty()).toBe(false);
+    });
+
+    it('notes changed while a save is on its way go with the next save, those it stored do not', () => {
+        const doc = open();
+        serve();
+        doc.componentInstance.onFootnoteBodyChange({ id: 1, html: 'one' });
+        doc.componentInstance.onFootnoteBodyChange({ id: 2, html: 'two' });
+        doc.componentInstance.save();
+        const first = httpMock.expectOne(DDOC);
+        expect(first.request.body.footnotes).toEqual({ '1': 'one', '2': 'two' });
+        doc.componentInstance.onFootnoteBodyChange({ id: 2, html: 'two, changed' });
+        doc.componentInstance.onFootnoteRemove(3);
+        first.flush({ contentHash: 'd2' });
+        expect(doc.componentInstance.dirty()).toBe(true);
+        doc.componentInstance.save();
+        const second = httpMock.expectOne(DDOC);
+        expect(second.request.body.footnotes).toEqual({ '2': 'two, changed', '3': null });
+        second.flush({ contentHash: 'd3' });
+        expect(doc.componentInstance.dirty()).toBe(false);
+        edit(doc, '<p>more</p>');
+        doc.componentInstance.save();
+        const third = httpMock.expectOne(DDOC);
+        expect('footnotes' in third.request.body).toBe(false);
+        third.flush({ contentHash: 'd4' });
+    });
+
+    it('the paper changed while a save is on its way goes with the next save, and only with that one', () => {
+        const doc = open();
+        serve();
+        const page = { widthTwips: 11906, heightTwips: 16838, margins: { top: 1440, right: 1440, bottom: 1440, left: 1440 } };
+        const paper = doc.componentInstance as unknown as { applyDdocPage(patch: object): void; ddocPage: { set(p: object): void } };
+        paper.ddocPage.set(page);
+        edit(doc, '<p>text</p>');
+        doc.componentInstance.save();
+        const first = httpMock.expectOne(DDOC);
+        expect(first.request.body.sections[0].page).toBeUndefined();
+        paper.applyDdocPage({ widthTwips: 12240 });
+        first.flush({ contentHash: 'd2' });
+        expect(doc.componentInstance.dirty()).toBe(true);
+        doc.componentInstance.save();
+        const second = httpMock.expectOne(DDOC);
+        expect(second.request.body.sections[0].page.widthTwips).toBe(12240);
+        second.flush({ contentHash: 'd3' });
+        expect(doc.componentInstance.dirty()).toBe(false);
+        edit(doc, '<p>more</p>');
+        doc.componentInstance.save();
+        const third = httpMock.expectOne(DDOC);
+        expect(third.request.body.sections[0].page).toBeUndefined();
+        third.flush({ contentHash: 'd4' });
+    });
+
+    it('a picture that arrives while a copy is being made is unsaved, and goes to the copy', async () => {
+        const doc = open();
+        serve();
+        stored = { html: '<p>someone else</p>', hash: 'd5', deleted: false };
+        edit(doc, '<p>mine</p>');
+        doc.componentInstance.save();
+        serve();
+        doc.componentInstance.saveAsCopy();
+        await Promise.resolve();
+        await Promise.resolve();
+        const copy = httpMock.expectOne(COPY);
+        edit(doc, '<p>mine<img src="/a.png"></p>');
+        copy.flush({ path: '/docs/report (copy).ddoc', contentHash: 'c1' }, { status: 201, statusText: 'Created' });
+        expect(doc.componentInstance.dirty()).toBe(true);
+        doc.componentInstance.save();
+        const next = httpMock.expectOne('/api/v1/document/ddoc/content?path=%2Fdocs%2Freport%20(copy).ddoc');
+        expect(next.request.body.sections[0].html).toBe('<p>mine<img src="/a.png"></p>');
+        next.flush({ contentHash: 'c2' });
+        expect(doc.componentInstance.dirty()).toBe(false);
     });
 
     it('two sessions on one document: the second save is refused, and nothing of either is lost', () => {
