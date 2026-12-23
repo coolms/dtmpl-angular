@@ -57,6 +57,13 @@ import {
 /** Narrower than this many pixels, the window is a phone's. */
 const NARROW_PX = 640;
 
+/** The edits a save took: the text, the document's paper, and the notes edited or removed since the last save. */
+interface SentEdits {
+    readonly html: string;
+    readonly page: DdocPage | null;
+    readonly notes: Readonly<Record<string, string | null>>;
+}
+
 /** The declared refusals of a .ddoc copy that mean no copy can be made from the original at all. */
 const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gone', '/errors/document/version-not-kept'];
 
@@ -82,7 +89,8 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
     template: `
         <div class="dtmpl-editor-dialog" [class.dtmpl-editor-dialog--fullscreen]="fullscreen()"
              [class.dtmpl-editor-dialog--hosted]="host !== null"
-             [class.dtmpl-editor-dialog--narrow]="narrow()">
+             [class.dtmpl-editor-dialog--narrow]="narrow()"
+             [attr.inert]="host !== null && saving() ? '' : null">
             @if (narrow()) {
             <!-- Page setup of a narrow screen opens here: at the top, at the end. -->
             <span class="dtmpl-editor-dialog__options-origin" cdkOverlayOrigin #optionsOrigin="cdkOverlayOrigin"></span>
@@ -1514,7 +1522,8 @@ export class DtmplEditorDialogComponent {
         }
 
         this.saving.set(true);
-        const stored = this.dtmplAdapter?.toStorage(this.editorContent()) ?? this.editorContent();
+        const sent = this.asSent();
+        const stored = this.dtmplAdapter?.toStorage(sent.html) ?? sent.html;
         const headers = new HttpHeaders({ 'If-Match': `"${version}"` });
 
         // The answer names the files the saved body shows that a visitor with no account may not read
@@ -1522,7 +1531,7 @@ export class DtmplEditorDialogComponent {
         this.http.put<{ contentHash?: string | null; hiddenFromVisitors?: readonly HiddenFromVisitorsFile[] }>(url, { content: stored }, { headers }).pipe(
             takeUntilDestroyed(this.destroyRef),
         ).subscribe({
-            next: res => this.savedTemplate(res),
+            next: res => this.savedTemplate(res, sent),
             // A bare 'Save failed' hides the one thing the author needs. The
             // seeded templates under `.templates/` are mode 0444, so the real
             // answer is "Permission denied: cannot write <path>" - and without
@@ -1542,13 +1551,13 @@ export class DtmplEditorDialogComponent {
     }
 
     /** A template saved: the version it is at now, the edits stored, and the files visitors may not read named. */
-    private savedTemplate(res: { contentHash?: string | null; hiddenFromVisitors?: readonly HiddenFromVisitorsFile[] } | null): string | null {
+    private savedTemplate(res: { contentHash?: string | null; hiddenFromVisitors?: readonly HiddenFromVisitorsFile[] } | null, sent: SentEdits): string | null {
         const next = res?.contentHash ?? null;
         this.target.update(t => ({ ...t, version: next }));
         if (next === null) {
             this.notice.set('unversioned');
         }
-        this.dirty.set(false);
+        this.storedUpTo(sent);
         this.saving.set(false);
         const warning = hiddenFromVisitorsMessage(hiddenFromVisitorsOf(res));
         if (warning === null) {
@@ -1559,19 +1568,33 @@ export class DtmplEditorDialogComponent {
         return next;
     }
 
+    /** The edits as they are now: what a save takes, to be told from what changes after it. */
+    private asSent(): SentEdits {
+        return { html: this.editorContent(), page: this.ddocPage(), notes: this.ddocEditedNotes() };
+    }
+
+    /**
+     * Everything `sent` is stored; what changed since stays unsaved. In a page nothing can be typed while a save is on its
+     * way, since the page takes the file as saved whatever is said here, but a picture may still arrive in the text. The
+     * paper and the notes that are stored are not said again by the next save, which is what lets somebody else's change
+     * of them survive it.
+     */
+    private storedUpTo(sent: SentEdits): void {
+        const paper = this.ddocPage() !== sent.page;
+        const notes = Object.entries(this.ddocEditedNotes()).filter(([id, html]) => sent.notes[id] !== html);
+        this.ddocPaperDirty.set(paper);
+        this.ddocEditedNotes.set(Object.fromEntries(notes));
+        this.dirty.set(paper || notes.length > 0 || this.editorContent() !== sent.html);
+    }
+
     /** A document saved: the version it is at now, and its paper and notes stored. */
-    private savedDocument(res: { contentHash?: string | null } | null): string | null {
+    private savedDocument(res: { contentHash?: string | null } | null, sent: SentEdits): string | null {
         const next = res?.contentHash ?? null;
         this.target.update(t => ({ ...t, version: next }));
         if (next === null) {
             this.notice.set('unversioned');
         }
-        this.dirty.set(false);
-        // The paper is on disk now, so the next save has nothing to say about it - and leaving `page` out is what lets
-        // somebody else's paper edit survive that save.
-        this.ddocPaperDirty.set(false);
-        // Same contract for the notes: what was sent is stored, so the next save should mention none of them.
-        this.ddocEditedNotes.set({});
+        this.storedUpTo(sent);
         this.saving.set(false);
         this.toast.success('Saved', this.fileName());
         return next;
@@ -1579,7 +1602,8 @@ export class DtmplEditorDialogComponent {
 
     /**
      * Hosted: once the file is read the host is told it can save, or why it cannot (unread, or its version unread);
-     * and each time the edits go from saved to changed, the host is told.
+     * and each time the edits go from saved to changed, the host is told; again when it goes back to editing with
+     * something unsaved, since it takes the file as saved after every save and hears no change while it is read only.
      */
     private tellHost(): void {
         const host = this.host;
@@ -1605,7 +1629,7 @@ export class DtmplEditorDialogComponent {
             });
         });
         effect(() => {
-            if (this.dirty()) untracked(() => host.changed());
+            if (this.dirty() && !host.readOnly()) untracked(() => host.changed());
         });
     }
 
@@ -1620,21 +1644,22 @@ export class DtmplEditorDialogComponent {
             if (!granted) throw new HostedSaveRefused(403, null);
         }
         this.saving.set(true);
+        const sent = this.asSent();
         try {
             let next: string | null;
             if (this.isDdoc()) {
                 const res = await firstValueFrom(this.ddocs.write(
-                    this.target().path, version, this.ddocSectionsToSend(this.editorContent()), this.ddocFootnotesToSend(),
+                    this.target().path, version, this.ddocSectionsToSend(sent.html), this.ddocFootnotesToSend(),
                 ));
-                next = this.savedDocument(res);
+                next = this.savedDocument(res, sent);
             } else {
                 const url = this.fileContentUrl();
                 if (!url) throw new HostedSaveRefused(0, null);
-                const stored = this.dtmplAdapter?.toStorage(this.editorContent()) ?? this.editorContent();
+                const stored = this.dtmplAdapter?.toStorage(sent.html) ?? sent.html;
                 const res = await firstValueFrom(this.http.put<{ contentHash?: string | null; hiddenFromVisitors?: readonly HiddenFromVisitorsFile[] }>(
                     url, { content: stored }, { headers: new HttpHeaders({ 'If-Match': `"${version}"` }) },
                 ));
-                next = this.savedTemplate(res);
+                next = this.savedTemplate(res, sent);
             }
             return next ?? version;
         } catch (err: unknown) {
@@ -1699,7 +1724,8 @@ export class DtmplEditorDialogComponent {
         }
         const binaryUrl = this.store.selectSnapshot(AppConfigState.manifest)?.vfs?.binaryWriteUrl;
         if (!binaryUrl) return;
-        const stored = this.dtmplAdapter?.toStorage(this.editorContent()) ?? this.editorContent();
+        const sent = this.asSent();
+        const stored = this.dtmplAdapter?.toStorage(sent.html) ?? sent.html;
         const form = new FormData();
         form.append('path', copyPath);
         form.append('overwrite', '0');
@@ -1710,7 +1736,7 @@ export class DtmplEditorDialogComponent {
             next: res => {
                 this.target.set({ path: copyPath, version: res?.contentHash ?? null });
                 this.notice.set(res?.contentHash ? null : 'unversioned');
-                this.dirty.set(false);
+                this.storedUpTo(sent);
                 this.toast.success('Saved as a copy', chosen.trim());
             },
             error: (err: unknown) => {
@@ -1726,15 +1752,14 @@ export class DtmplEditorDialogComponent {
     private copyDdoc(copyPath: string, name: string): void {
         const version = this.target().version;
         if (version === null) return;
-        this.ddocs.copy(copyPath, this.target().path, version, this.ddocSectionsToSend(this.editorContent()), this.ddocFootnotesToSend())
+        const sent = this.asSent();
+        this.ddocs.copy(copyPath, this.target().path, version, this.ddocSectionsToSend(sent.html), this.ddocFootnotesToSend())
             .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe({
                 next: res => {
                     this.target.set({ path: res?.path ?? copyPath, version: res?.contentHash ?? null });
                     this.notice.set(res?.contentHash ? null : 'unversioned');
-                    this.dirty.set(false);
-                    this.ddocPaperDirty.set(false);
-                    this.ddocEditedNotes.set({});
+                    this.storedUpTo(sent);
                     this.toast.success('Saved as a copy', name);
                 },
                 error: (err: unknown) => {
@@ -1760,11 +1785,12 @@ export class DtmplEditorDialogComponent {
             return;
         }
         this.saving.set(true);
+        const sent = this.asSent();
 
-        this.ddocs.write(this.target().path, version, this.ddocSectionsToSend(this.editorContent()), this.ddocFootnotesToSend())
+        this.ddocs.write(this.target().path, version, this.ddocSectionsToSend(sent.html), this.ddocFootnotesToSend())
             .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe({
-                next: res => this.savedDocument(res),
+                next: res => this.savedDocument(res, sent),
                 // The same reason the DTMPL save says this: a bare "Save
                 // failed" hides the one thing the author needs, and a document
                 // under a read-only folder refuses with the path in the

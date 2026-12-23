@@ -9,6 +9,10 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
+- **Nothing is taken as saved that was not**: text typed while a save was on its way, a late picture, a note or another
+  paper counted as saved though the save did not hold it. It stays unsaved now and goes with the next save. Drawn in a
+  page, which takes the file as saved after every save, the editor takes no typing while one is on its way.
+
 - **A Word file offers only what the server can do with it**: Download as Word, Download as PDF, the preview beside the
   text and Save as a copy are not offered for a .docx or a .dotx, whose endpoints do not make them. Where a save is
   refused, the notice says to copy the text to be kept before reloading or closing.

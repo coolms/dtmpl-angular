@@ -76,6 +76,16 @@ describe('DtmplEditorDialogComponent -- drawn in a host page', () => {
         (Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button')) as HTMLButtonElement[])
             .map(b => (b.textContent ?? '').trim() || (b.getAttribute('title') ?? ''));
 
+    /** Whether the browser lets a person into the editor: a field put in it is what the text would be. */
+    const reached = (fixture: ReturnType<typeof open>): boolean => {
+        const field = document.createElement('input');
+        (fixture.nativeElement as HTMLElement).querySelector('.dtmpl-editor-dialog__body')!.append(field);
+        field.focus();
+        const yes = document.activeElement === field;
+        field.remove();
+        return yes;
+    };
+
     it('draws no Close, fullscreen, Cancel or Save of its own', () => {
         const fixture = open();
         const labels = buttons(fixture);
@@ -104,6 +114,42 @@ describe('DtmplEditorDialogComponent -- drawn in a host page', () => {
         put.flush({ contentHash: 'v2' });
         await expect(answer).resolves.toBe('v2');
         expect(fixture.componentInstance.dirty()).toBe(false);
+    });
+
+    it('changed while a save is on its way: nothing can be pressed, and the host hears of the rest once it edits again', async () => {
+        const fixture = open();
+        fixture.componentInstance.onContentChange('<p>text edited</p>');
+        fixture.detectChanges();
+        expect(reached(fixture), 'the control: before the save').toBe(true);
+        const answer = registered().save('v1');
+        await Promise.resolve();
+        fixture.detectChanges();
+        expect(reached(fixture), 'while it is on its way').toBe(false);
+        fixture.componentInstance.onContentChange('<p>text edited<img src="/a.png"></p>');
+        fixture.detectChanges();
+        host.changed.mockClear();
+        http.expectOne(r => r.method === 'PUT' && r.url === URL).flush({ contentHash: 'v2' });
+        await answer;
+        // The host takes the file as saved and turns to reading.
+        host.readOnly.set(true);
+        fixture.detectChanges();
+        expect(reached(fixture), 'after it').toBe(true);
+        expect(host.changed).not.toHaveBeenCalled();
+        host.readOnly.set(false);
+        fixture.detectChanges();
+        expect(host.changed).toHaveBeenCalledTimes(1);
+    });
+
+    it('a refused save lets go of the editor again', async () => {
+        const fixture = open();
+        const answer = registered().save('v1').catch(() => 'refused');
+        await Promise.resolve();
+        fixture.detectChanges();
+        expect(reached(fixture)).toBe(false);
+        http.expectOne(r => r.method === 'PUT').flush({}, { status: 412, statusText: 'Precondition Failed' });
+        expect(await answer).toBe('refused');
+        fixture.detectChanges();
+        expect(reached(fixture)).toBe(true);
     });
 
     it('saved meanwhile (412) is refused with its status and no sentence; another refusal carries the server\'s', async () => {
