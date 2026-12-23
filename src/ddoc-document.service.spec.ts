@@ -1,6 +1,7 @@
 import { SECTION_BREAK_HTML } from '@coolms/editor-angular';
 import { paragraphStylesOf } from './ddoc-document.service';
 import { FileEditorRegistry } from '@coolms/ui-angular';
+import { SectionPlaces } from './section-places';
 
 import {
     DDOC_DOCUMENT_MIME,
@@ -128,6 +129,66 @@ describe('the ddoc section join and split', () => {
         for (const part of splitDdocSections('<p>a</p><hr data-section-break=""><p>b</p>')) {
             expect('page' in part).toBe(false);
         }
+    });
+
+    /**
+     * The file has each section's paper and headers, and the editor sends none of them. So a save says which section of
+     * the file each of its own is, once a break was deleted, moved or copied.
+     */
+ describe('and which section of the file each one is', () => {
+        const opened = SectionPlaces.of(3, 'sha256:0a1b2c3d4e5f60718293');
+        const parts = ['<p>cover</p>', '<p>table</p>', '<p>letter</p>'];
+        const text = opened.join(parts.map(html => ({ html })));
+        /** What a save of this text says, as `words=place`. */
+        const says = (html: string, places = opened): string[] => places.sent(html)
+            .map(part => `${part.html.replace(/<[^>]+>/g, '')}=${'was' in part ? part.was : 'by place'}`);
+        const ends = (number: number): string => `<hr data-section-break="sha2560a1b2c3d4e-${number}">`;
+
+        it('says nothing while every section stands where the file has it', () => {
+            expect(text).toBe(parts[0] + ends(0) + parts[1] + ends(1) + parts[2]);
+            expect(says(text)).toEqual(['cover=by place', 'table=by place', 'letter=by place']);
+            expect(says('<p>only</p>', SectionPlaces.of(1, 'd1'))).toEqual(['only=by place']);
+            expect(says('<p>only</p>', SectionPlaces.NONE), 'not read yet').toEqual(['only=by place']);
+        });
+
+        it('gives the text before a deleted break to the section after it', () => {
+            expect(says(text.replace(ends(0), ''))).toEqual(['covertable=1', 'letter=2']);
+            expect(says(text.replace(ends(1), ''))).toEqual(['cover=0', 'tableletter=2']);
+            expect(says(parts.join(''))).toEqual(['covertableletter=2']);
+        });
+
+        it('takes a section moved or copied with its break as the one it was', () => {
+            expect(says(parts[1] + ends(1) + parts[0] + ends(0) + parts[2])).toEqual(['table=1', 'cover=0', 'letter=2']);
+            expect(says(parts[0] + ends(0) + text)).toEqual(['cover=0', 'cover=0', 'table=1', 'letter=2']);
+        });
+
+        it('says of a section the file does not have that it is new', () => {
+            for (const strange of ['<hr data-section-break>', '<hr data-section-break="">', '<hr data-section-break="another-0">', '<hr data-section-break="0">']) {
+                expect(says(`<p>a</p>${strange}${text}`), strange).toEqual(['a=null', 'cover=0', 'table=1', 'letter=2']);
+            }
+            expect(says('<p>a</p><hr data-section-break=""><p>b</p>', SectionPlaces.of(1, 'd1'))).toEqual(['a=null', 'b=0']);
+        });
+
+        it('names the last section also where no break has a number', () => {
+            const none = text.replaceAll(/="sha[^"]*"/g, '=""');
+            expect(says(none)).toEqual(['cover=null', 'table=null', 'letter=2']);
+            expect(says(`${parts[0]}<hr data-section-break="">${parts[1]}${parts[2]}`), 'both deleted and one new').toEqual(['cover=null', 'tableletter=2']);
+        });
+
+        it('counts from the version a save made, the numbers in the text staying as they are', () => {
+            const merged = text.replace(ends(0), '');
+            const after = opened.saved(merged);
+            expect(says(merged, after)).toEqual(['covertable=by place', 'letter=by place']);
+            expect(says(parts.join(''), after)).toEqual(['covertableletter=1']);
+            expect(says(text, after), 'a break brought back after the save: that version has no such section').toEqual(['cover=null', 'table=0', 'letter=1']);
+
+            const copied = opened.saved(parts[0] + ends(0) + text);
+            expect(says(text, copied), 'one of two copies deleted').toEqual(['cover=0', 'table=2', 'letter=3']);
+        });
+
+        it('sends the paper beside it when it is given', () => {
+            expect(opened.sent(parts.join(''), a4)).toEqual([{ html: parts.join(''), page: a4, was: 2 }]);
+        });
     });
 
  describe('and reading the footnote references out of the body', () => {

@@ -28,16 +28,13 @@ import {
     canLeaveTheEditor, isEditedAsDocx,
     lossLines,
     DdocDocumentService,
-    joinDdocSections,
     referencedFootnoteIds,
     sectionsDisagreeOnPaper,
-    splitDdocSections,
     type DdocFootnoteEdits,
     type DdocPage,
     type DdocPaperCatalog,
     type DdocPaperSize,
     type DdocPayload,
-    type DdocSectionEdit,
     type DocxRead, paragraphStylesOf } from './ddoc-document.service';
 import {
     DocumentPageSizeService,
@@ -49,6 +46,7 @@ import { PdfViewerComponent } from '@coolms/pdf-angular';
 import { DdocFootnotesPanelComponent } from './ddoc-footnotes-panel.component';
 import { DTMPL_CONTENT_ADAPTER } from './dtmpl-content-adapter';
 import { firstTimePlaced, placedLine } from './placed-things';
+import { SectionPlaces, type DdocSectionSent } from './section-places';
 import { HiddenFromVisitorsFile, hiddenFromVisitorsMessage, hiddenFromVisitorsOf } from './hidden-from-visitors';
 import {
     AppConfigState, CmsLoaderComponent, FloatingMenus, declaredTypeOf, ErrorHandlerService, refusalWords,
@@ -830,6 +828,9 @@ export class DtmplEditorDialogComponent {
      */
     private readonly ddocPayload = signal<DdocPayload | null>(null);
 
+    /** Which section of the file each section in the editor is: a break deleted, moved or copied changes that. */
+    private sections = SectionPlaces.NONE;
+
     /**
      * The paper the whole document is on, as the author has it NOW.
      *
@@ -1213,9 +1214,8 @@ export class DtmplEditorDialogComponent {
                     this.paragraphStyles.set(paragraphStylesOf(read));
                     const line = read.readOnlyReason ? null : placedLine(read.placed ?? []);
                     this.mayMove.set(line);
-                    this.editorContent.set(
-                        joinDdocSections(payload.sections),
-                    );
+                    this.sections = SectionPlaces.of(payload.sections.length, payload.contentHash ?? null);
+                    this.editorContent.set(this.sections.join(payload.sections));
                     this.seedDdocPaper(payload);
                     this.ddocFootnotes.set({ ...payload.footnotes });
                     this.ddocEditedNotes.set({});
@@ -1368,10 +1368,10 @@ export class DtmplEditorDialogComponent {
      * Used by the save, the live preview and the download alike, so what an
      * author previews is the paper they just chose rather than the one on disk.
      */
-    private ddocSectionsToSend(html: string): DdocSectionEdit[] {
+    private ddocSectionsToSend(html: string): DdocSectionSent[] {
         const page = this.ddocPage();
 
-        return splitDdocSections(html, this.ddocPaperDirty() && null !== page ? page : undefined);
+        return this.sections.sent(html, this.ddocPaperDirty() && null !== page ? page : undefined);
     }
 
     /**
@@ -1587,9 +1587,10 @@ export class DtmplEditorDialogComponent {
         this.dirty.set(paper || notes.length > 0 || this.editorContent() !== sent.html);
     }
 
-    /** A document saved: the version it is at now, and its paper and notes stored. */
+    /** A document saved: the version it is at now, where its sections stand, and its paper and notes stored. */
     private savedDocument(res: { contentHash?: string | null } | null, sent: SentEdits): string | null {
         const next = res?.contentHash ?? null;
+        this.sections = this.sections.saved(sent.html);
         this.target.update(t => ({ ...t, version: next }));
         if (next === null) {
             this.notice.set('unversioned');
@@ -1757,6 +1758,7 @@ export class DtmplEditorDialogComponent {
             .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe({
                 next: res => {
+                    this.sections = this.sections.saved(sent.html);
                     this.target.set({ path: res?.path ?? copyPath, version: res?.contentHash ?? null });
                     this.notice.set(res?.contentHash ? null : 'unversioned');
                     this.storedUpTo(sent);
