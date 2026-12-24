@@ -317,6 +317,55 @@ describe('DtmplEditorDialogComponent -- saves over the version it read', () => {
         next.flush({ contentHash: 'c2' });
     });
 
+    it('a copy names the file it is made from: the one opened, then the copy that is being edited', async () => {
+        const editor = open();
+        serve();
+        editor.detectChanges();
+        stored.hash = 'v9';
+        edit(editor, '<p>mine</p>');
+        click(editor, 'Save');
+        serve();
+        editor.detectChanges();
+
+        const made = async (answer: object): Promise<FormDataEntryValue | null> => {
+            click(editor, 'Save as a copy');
+            await Promise.resolve();
+            await Promise.resolve();
+            const copy = httpMock.expectOne(BINARY);
+            copy.flush(answer);
+            editor.detectChanges();
+            return (copy.request.body as FormData).get('copyOf');
+        };
+        const refused = (): void => {
+            edit(editor, '<p>more</p>');
+            click(editor, 'Save');
+            httpMock.expectOne('https://api.test/vfs/content?path=%2Fpages%2Fabout.html%2Fen%20(copy).dtmpl').flush({ title: 'Precondition Failed' }, { status: 412, statusText: 'Precondition Failed' });
+            editor.detectChanges();
+        };
+        expect(await made({ id: 'n2', contentHash: 'c1' })).toBe('n1');
+        refused();
+        expect(await made({ contentHash: 'c2' }), 'the copy that was made').toBe('n2');
+        refused();
+        expect(await made({ id: 'n4', contentHash: 'c3' }), 'an answer without an id leaves the one before').toBe('n2');
+    });
+
+    it('a copy names the file it is made from also where that was deleted meanwhile', async () => {
+        const editor = open();
+        serve();
+        editor.detectChanges();
+        stored.deleted = true;
+        edit(editor, '<p>mine</p>');
+        click(editor, 'Save');
+        serve();
+        editor.detectChanges();
+        click(editor, 'Save as a copy');
+        await Promise.resolve();
+        await Promise.resolve();
+        const copy = httpMock.expectOne(BINARY);
+        expect((copy.request.body as FormData).get('copyOf')).toBe('n1');
+        copy.flush({ id: 'n2', contentHash: 'c1' });
+    });
+
     it('a picture that arrives while a copy of a template is being made is unsaved, and goes to the copy', async () => {
         const editor = open();
         serve();
