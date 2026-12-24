@@ -588,6 +588,37 @@ describe('DtmplEditorDialogComponent -- a .ddoc saves over the version it read',
         expect(panel()).not.toBeNull();
     });
 
+    it('says which pictures did not come in and which a save or a copy left out, until that is read', async () => {
+        const doc = open();
+        serve();
+        const said = (): string[] => {
+            doc.detectChanges();
+
+            return Array.from(doc.nativeElement.querySelectorAll('[data-test="document-pictures"] > div > div') as NodeListOf<HTMLElement>, (line) => line.textContent!.trim());
+        };
+        const saved = (droppedPictures?: number): void => {
+            edit(doc, `<p>${Math.random()}</p>`);
+            doc.componentInstance.save();
+            httpMock.expectOne(DDOC).flush({ contentHash: 'd1', ...(droppedPictures === undefined ? {} : { droppedPictures }) });
+        };
+        doc.detectChanges();
+        expect(said()).toEqual([]);
+        doc.debugElement.query((one) => one.name === 'coolms-editor').triggerEventHandler('picturesLeftOut', 1);
+        expect(said()).toEqual([expect.stringMatching(/^One picture did not come in: it is only a web address/)]);
+        saved(2);
+        expect(said()).toEqual([expect.stringMatching(/^One picture did not/), '2 pictures were not saved: they are only addresses, or not PNG, JPEG, GIF or BMP pictures.']);
+        doc.nativeElement.querySelector('[data-test="document-pictures"] button').click();
+        expect(said()).toEqual([]);
+        saved(1);
+        expect(said()).toEqual(['One picture was not saved: it is only an address, or not a PNG, JPEG, GIF or BMP picture.']);
+        saved();
+        expect(said(), 'the next save had them all, or a server that does not say').toEqual([]);
+        edit(doc, '<p>a copy</p>');
+        await doc.componentInstance.saveAsCopy();
+        httpMock.expectOne(COPY).flush({ path: '/docs/report (copy).ddoc', contentHash: 'c1', droppedPictures: 3 }, { status: 201, statusText: 'Created' });
+        expect(said()).toEqual([expect.stringMatching(/^3 pictures were not saved/)]);
+    });
+
     it('saves naming the version it read, then the version that save answered', () => {
         const doc = open();
         serve();

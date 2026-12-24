@@ -19,6 +19,9 @@ yet; entries are written in the same commit as the work they describe.
   the section after it, as in Word. They were paired by their place alone, so every section behind the break took the
   paper and the headers of another, and the last one's were lost. Needs the @coolms/editor-angular that keeps a break's
   value, and a server that reads `was`; with an earlier server a save is what it was.
+- **Pictures that a document cannot hold are named**: one line says how many pictures of a paste did not come in, and how
+  many a save or a copy left out of the file (`droppedPictures`). Nothing was said before. The line for a paste needs the
+  @coolms/editor-angular that counts them (`picturesLeftOut`).
 - **A Word file offers only what the server can do with it**: Download as Word, Download as PDF, the preview beside the
   text and Save as a copy are not offered for a .docx or a .dotx, whose endpoints do not make them. Where a save is
   refused, the notice says to copy the text to be kept before reloading or closing.
