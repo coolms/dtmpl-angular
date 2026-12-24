@@ -27,6 +27,8 @@ import {
     DDOC_DOCUMENT_MIME,
     canLeaveTheEditor, isEditedAsDocx,
     lossLines,
+    pictureLines,
+    type DocumentSaved,
     DdocDocumentService,
     referencedFootnoteIds,
     sectionsDisagreeOnPaper,
@@ -200,6 +202,16 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                 </div>
             }
 
+            @if (pictureLines().length > 0) {
+                <div class="dtmpl-editor-dialog__losses" role="status" data-test="document-pictures">
+                    <i class="bi bi-image" aria-hidden="true"></i>
+                    <div>
+                        @for (line of pictureLines(); track line) { <div>{{ line }}</div> }
+                    </div>
+                    <button type="button" class="cms-btn cms-btn-sm" (click)="picturesNotPutIn.set(0); picturesNotSaved.set(0)">Got it</button>
+                </div>
+            }
+
             <div class="dtmpl-editor-dialog__body"
                  [class.dtmpl-editor-dialog__body--split]="preview() && !narrow()">
                 @if (loading()) {
@@ -227,6 +239,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                             [content]="editorContent()"
                             (contentChange)="onContentChange($event)"
                             (keptRemoveRequested)="onKeptRemove($event)"
+                            (picturesLeftOut)="picturesNotPutIn.set($any($event))"
                             [preserveDocumentFormatting]="isDdoc()"
                             [paragraphStyles]="paragraphStyles()"
                             [readOnly]="(host?.readOnly() ?? false) || readOnlyReason() !== null"
@@ -757,6 +770,10 @@ export class DtmplEditorDialogComponent {
      * stale), as lines a person reads; empty when nothing was lost. Shown above the editor until dismissed.
      */
     readonly losses = signal<readonly string[]>([]);
+    /** Pictures of the last paste or drop that did not come in, and those the last save left out of the file. */
+    readonly picturesNotPutIn = signal(0);
+    readonly picturesNotSaved = signal(0);
+    readonly pictureLines = computed<readonly string[]>(() => pictureLines(this.picturesNotPutIn(), this.picturesNotSaved()));
     /** Why the server opens this file read-only (floating objects it cannot yet keep through a save), or null. */
     readonly readOnlyReason = signal<string | null>(null);
     /** The file's own paragraph styles, for the editor's style list; none for a file that names none. */
@@ -1211,6 +1228,8 @@ export class DtmplEditorDialogComponent {
                     this.notice.set(payload.contentHash ? null : 'unversioned');
                     this.ddocPayload.set(payload);
                     this.losses.set(lossLines(payload));
+                    this.picturesNotPutIn.set(0);
+                    this.picturesNotSaved.set(0);
                     const read = payload as Partial<DocxRead>;
                     this.readOnlyReason.set(read.readOnlyReason ?? null);
                     this.paragraphStyles.set(paragraphStylesOf(read));
@@ -1590,9 +1609,10 @@ export class DtmplEditorDialogComponent {
     }
 
     /** A document saved: the version it is at now, where its sections stand, and its paper and notes stored. */
-    private savedDocument(res: { contentHash?: string | null } | null, sent: SentEdits): string | null {
+    private savedDocument(res: DocumentSaved | null, sent: SentEdits): string | null {
         const next = res?.contentHash ?? null;
         this.sections = this.sections.saved(sent.html);
+        this.picturesNotSaved.set(res?.droppedPictures ?? 0);
         this.target.update(t => ({ ...t, version: next }));
         if (next === null) {
             this.notice.set('unversioned');
@@ -1764,6 +1784,7 @@ export class DtmplEditorDialogComponent {
                 next: res => {
                     this.sections = this.sections.saved(sent.html);
                     this.target.set({ path: res?.path ?? copyPath, version: res?.contentHash ?? null });
+                    this.picturesNotSaved.set(res?.droppedPictures ?? 0);
                     this.notice.set(res?.contentHash ? null : 'unversioned');
                     this.storedUpTo(sent);
                     this.toast.success('Saved as a copy', name);

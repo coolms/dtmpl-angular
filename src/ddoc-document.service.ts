@@ -31,6 +31,29 @@ export type {
 /** A `.ddoc` as read: the document, and the version it was read at (null when the file has none). */
 export type DdocRead = DdocPayload & { readonly contentHash?: string | null };
 
+/** What a save or a copy answers: the version written, and how many pictures of the text are not in it. */
+export interface DocumentSaved {
+    readonly contentHash?: string | null;
+    readonly droppedPictures?: number;
+}
+
+/** What to say of pictures that did not come into the text, and of those that did not come into the file. */
+export function pictureLines(notPutIn: number, notSaved: number): string[] {
+    const lines: string[] = [];
+    if (notPutIn > 0) {
+        lines.push(notPutIn === 1
+            ? 'One picture did not come in: it is only a web address, or of a kind that cannot be read here. Copy the picture by itself and paste it.'
+            : `${notPutIn} pictures did not come in: they are only web addresses, or of a kind that cannot be read here. Copy each picture by itself and paste it.`);
+    }
+    if (notSaved > 0) {
+        lines.push(notSaved === 1
+            ? 'One picture was not saved: it is only an address, or not a PNG, JPEG, GIF or BMP picture.'
+            : `${notSaved} pictures were not saved: they are only addresses, or not PNG, JPEG, GIF or BMP pictures.`);
+    }
+
+    return lines;
+}
+
 /** What could not be kept editable when a .docx was read afresh: kept as it came, or dropped with its reason. */
 export interface DocxLoss {
     readonly what: string;
@@ -167,8 +190,8 @@ export class DdocDocumentService {
         version: string,
         sections: readonly DdocSectionEdit[],
         footnotes?: DdocFootnoteEdits,
-    ): Observable<{ contentHash?: string | null }> {
-        return this.http.put<{ contentHash?: string | null }>(
+    ): Observable<DocumentSaved> {
+        return this.http.put<DocumentSaved>(
             this.url('content', path),
             this.payload(sections, footnotes),
             { headers: this.ifMatch(version) },
@@ -186,8 +209,8 @@ export class DdocDocumentService {
         version: string,
         sections: readonly DdocSectionEdit[],
         footnotes?: DdocFootnoteEdits,
-    ): Observable<{ path?: string; contentHash?: string | null }> {
-        return this.http.post<{ path?: string; contentHash?: string | null }>(
+    ): Observable<DocumentSaved & { path?: string }> {
+        return this.http.post<DocumentSaved & { path?: string }>(
             `${this.url('copy', path)}&from=${encodeURIComponent(from)}`,
             this.payload(sections, footnotes),
             { headers: this.ifMatch(version) },
