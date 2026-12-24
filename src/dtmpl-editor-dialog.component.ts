@@ -643,6 +643,8 @@ export class DtmplEditorDialogComponent {
     readonly dtmplAdapter       = inject(DTMPL_CONTENT_ADAPTER, { optional: true });
 
     readonly node = this.data.node;
+    /** The file a copy is made from, by its id: the one opened, and after a copy the copy, where its write named it. */
+    private source = this.node.id;
 
     /**
      * The file this editor writes to, and the version of it the open content was read at (the read's `contentHash`).
@@ -1730,12 +1732,14 @@ export class DtmplEditorDialogComponent {
         const form = new FormData();
         form.append('path', copyPath);
         form.append('overwrite', '0');
+        if (this.source) form.append('copyOf', this.source);
         form.append('file', new Blob([stored], { type: this.node.mimeType ?? 'text/x-dtmpl' }), chosen.trim());
-        this.http.post<{ contentHash?: string | null }>(binaryUrl, form).pipe(
+        this.http.post<{ id?: string; contentHash?: string | null }>(binaryUrl, form).pipe(
             takeUntilDestroyed(this.destroyRef),
         ).subscribe({
             next: res => {
                 this.target.set({ path: copyPath, version: res?.contentHash ?? null });
+                this.source = res?.id || this.source;
                 this.notice.set(res?.contentHash ? null : 'unversioned');
                 this.storedUpTo(sent);
                 this.toast.success('Saved as a copy', chosen.trim());
