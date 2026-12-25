@@ -35,6 +35,32 @@ export type DdocRead = DdocPayload & { readonly contentHash?: string | null };
 export interface DocumentSaved {
     readonly contentHash?: string | null;
     readonly droppedPictures?: number;
+    /** The formats the text names and the document does not have, each with the places that name it. Absent: not known. */
+    readonly unknownFormats?: readonly UnknownFormat[];
+}
+
+/** A format named in the text that the document has nothing for, nearly always one of the document a text was pasted from. */
+export interface UnknownFormat {
+    readonly id: string;
+    readonly places: number;
+}
+
+/** What to say of formatting that a save left out. No number: a pasted table alone is many places. */
+export const FORMATS_NOT_SAVED = 'The text is saved, but some of its formatting is not, such as small caps or the borders of a paragraph.'
+    + ' This happens to text pasted from another document.';
+
+/** Whether there is more of these than was read: a format that was not among them, or one in more places. */
+export function moreFormats(now: readonly UnknownFormat[], read: readonly UnknownFormat[]): boolean {
+    return now.some(({ id, places }) => places > placesOf(read, id));
+}
+
+/** What was read, as far as it still stands: a format that is gone and comes again is said again. */
+export function stillRead(now: readonly UnknownFormat[], read: readonly UnknownFormat[]): UnknownFormat[] {
+    return now.map(({ id, places }) => ({ id, places: Math.min(places, placesOf(read, id)) }));
+}
+
+function placesOf(formats: readonly UnknownFormat[], id: string): number {
+    return formats.find((one) => one.id === id)?.places ?? 0;
 }
 
 /** What to say of pictures that did not come into the text, and of those that did not come into the file. */
