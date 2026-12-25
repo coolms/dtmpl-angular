@@ -9,6 +9,9 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
+- **Formatting that a save left out is told**: a text pasted from another Word document is saved, and what this document
+  has no format for (small caps, the borders of a paragraph) is not. A line over the text says so, once, and again only
+  for another format or more places of one. An answer without `unknownFormats` changes nothing.
 - **A copy names the file it was made from**: Save as a copy carries `copyOf`, the id of the file that was open, and after a
   copy the id of that copy. A server that does not know the field passes over it.
   Where the read of the text says which file it was, that one is named: another may have come to the same path since the

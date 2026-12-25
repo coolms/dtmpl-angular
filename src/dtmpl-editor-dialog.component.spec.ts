@@ -636,6 +636,55 @@ describe('DtmplEditorDialogComponent -- a .ddoc saves over the version it read',
         expect(said()).toEqual([expect.stringMatching(/^3 pictures were not saved/)]);
     });
 
+    it('says that formatting was not saved, once, and again only for another format or more places of one', async () => {
+        const doc = open();
+        serve();
+        const said = (): string | null => {
+            doc.detectChanges();
+
+            return (doc.nativeElement.querySelector('[data-test="document-formats"] > div') as HTMLElement | null)?.textContent?.trim() ?? null;
+        };
+        const line = 'The text is saved, but some of its formatting is not, such as small caps or the borders of a paragraph. This happens to text pasted from another document.';
+        const read = (): void => doc.nativeElement.querySelector('[data-test="document-formats"] button').click();
+        const formats = (places: Record<string, number>) => ({ unknownFormats: Object.entries(places).map(([id, many]) => ({ id, places: many })) });
+        const saved = (places?: Record<string, number>): void => {
+            edit(doc, `<p>${Math.random()}</p>`);
+            doc.componentInstance.save();
+            httpMock.expectOne(DDOC).flush({ contentHash: 'd1', ...(places === undefined ? {} : formats(places)) });
+        };
+        saved({});
+        expect(said()).toBeNull();
+        saved({ aaaaaaaaaaaa: 3 });
+        expect(said()).toBe(line);
+        saved();
+        expect(said(), 'an answer that does not say takes no line away').toBe(line);
+        read();
+        expect(said()).toBeNull();
+        saved({ aaaaaaaaaaaa: 3 });
+        expect(said(), 'the same ones once more, and they were read').toBeNull();
+        saved({ bbbbbbbbbbbb: 3 });
+        expect(said(), 'as many of another format').toBe(line);
+        read();
+        saved({ bbbbbbbbbbbb: 4 });
+        expect(said(), 'one place more').toBe(line);
+        read();
+        saved({ bbbbbbbbbbbb: 1 });
+        expect(said(), 'fewer of what was read').toBeNull();
+        saved({ bbbbbbbbbbbb: 2 });
+        expect(said(), 'more than were left').toBe(line);
+        read();
+        saved({});
+        expect(said()).toBeNull();
+        saved({ bbbbbbbbbbbb: 1 });
+        expect(said(), 'gone, and pasted once more').toBe(line);
+        saved({});
+        expect(said(), 'the text that named it is gone').toBeNull();
+        edit(doc, '<p>a copy</p>');
+        await doc.componentInstance.saveAsCopy();
+        httpMock.expectOne(COPY).flush({ path: '/docs/report (copy).ddoc', contentHash: 'c1', ...formats({ cccccccccccc: 1 }) }, { status: 201, statusText: 'Created' });
+        expect(said()).toBe(line);
+    });
+
     it('saves naming the version it read, then the version that save answered', () => {
         const doc = open();
         serve();
