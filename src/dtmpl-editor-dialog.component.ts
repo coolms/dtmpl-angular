@@ -1454,10 +1454,12 @@ export class DtmplEditorDialogComponent {
         }
 
         // The content and the version it is at, from one read: the version every save of this content names.
-        this.http.get<{ content: string; contentHash?: string | null }>(url).pipe(
+        this.http.get<{ content: string; contentHash?: string | null; fileId?: string | null }>(url).pipe(
             takeUntilDestroyed(this.destroyRef),
         ).subscribe({
-            next: ({ content, contentHash }) => {
+            next: ({ content, contentHash, fileId }) => {
+                // Read by its path: another file may stand there by now, and a copy is made from what was read.
+                this.source = fileId || this.source;
                 this.target.update(t => ({ ...t, version: contentHash ?? null }));
                 this.notice.set(contentHash ? null : 'unversioned');
                 this.editorContent.set(content ?? '');
