@@ -366,6 +366,23 @@ describe('DtmplEditorDialogComponent -- saves over the version it read', () => {
         copy.flush({ id: 'n2', contentHash: 'c1' });
     });
 
+    it('a copy names the file the text was read from, where another one has come to its place', async () => {
+        const editor = open();
+        httpMock.expectOne(URL).flush({ content: stored.content, contentHash: stored.hash, fileId: 'n7' });
+        editor.detectChanges();
+        stored.deleted = true;
+        edit(editor, '<p>mine</p>');
+        click(editor, 'Save');
+        serve();
+        editor.detectChanges();
+        click(editor, 'Save as a copy');
+        await Promise.resolve();
+        await Promise.resolve();
+        const copy = httpMock.expectOne(BINARY);
+        expect((copy.request.body as FormData).get('copyOf')).toBe('n7');
+        copy.flush({ id: 'n8', contentHash: 'c1' });
+    });
+
     it('a picture that arrives while a copy of a template is being made is unsaved, and goes to the copy', async () => {
         const editor = open();
         serve();

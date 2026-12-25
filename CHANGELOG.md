@@ -11,6 +11,8 @@ yet; entries are written in the same commit as the work they describe.
 
 - **A copy names the file it was made from**: Save as a copy carries `copyOf`, the id of the file that was open, and after a
   copy the id of that copy. A server that does not know the field passes over it.
+  Where the read of the text says which file it was, that one is named: another may have come to the same path since the
+  list was drawn.
 - **Nothing is taken as saved that was not**: text typed while a save was on its way, a late picture, a note or another
   paper counted as saved though the save did not hold it. It stays unsaved now and goes with the next save. Drawn in a
   page, which takes the file as saved after every save, the editor takes no typing while one is on its way.
