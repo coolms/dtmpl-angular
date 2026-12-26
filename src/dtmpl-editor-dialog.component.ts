@@ -25,19 +25,22 @@ import { CmsSplitButtonComponent, EDITOR_HOST, HostedSaveRefused, type HostedCom
 import {
     DDOC_CUSTOM_SIZE,
     DDOC_DOCUMENT_MIME,
-    isEditedAsDocx,
+    canLeaveTheEditor, isEditedAsDocx,
     lossLines,
+    FORMATS_NOT_SAVED,
+    moreFormats,
+    pictureLines,
+    stillRead,
+    type UnknownFormat,
+    type DocumentSaved,
     DdocDocumentService,
-    joinDdocSections,
     referencedFootnoteIds,
     sectionsDisagreeOnPaper,
-    splitDdocSections,
     type DdocFootnoteEdits,
     type DdocPage,
     type DdocPaperCatalog,
     type DdocPaperSize,
     type DdocPayload,
-    type DdocSectionEdit,
     type DocxRead, defaultTabStopOf, documentDefaultsOf, paragraphStylesOf } from './ddoc-document.service';
 import {
     DocumentPageSizeService,
@@ -49,6 +52,7 @@ import { PdfViewerComponent } from '@coolms/pdf-angular';
 import { DdocFootnotesPanelComponent } from './ddoc-footnotes-panel.component';
 import { DTMPL_CONTENT_ADAPTER } from './dtmpl-content-adapter';
 import { firstTimePlaced, placedLine } from './placed-things';
+import { SectionPlaces, type DdocSectionSent } from './section-places';
 import { HiddenFromVisitorsFile, hiddenFromVisitorsMessage, hiddenFromVisitorsOf } from './hidden-from-visitors';
 import {
     AppConfigState, CmsLoaderComponent, FloatingMenus, declaredTypeOf, ErrorHandlerService, refusalWords,
@@ -56,6 +60,13 @@ import {
 
 /** Narrower than this many pixels, the window is a phone's. */
 const NARROW_PX = 640;
+
+/** The edits a save took: the text, the document's paper, and the notes edited or removed since the last save. */
+interface SentEdits {
+    readonly html: string;
+    readonly page: DdocPage | null;
+    readonly notes: Readonly<Record<string, string | null>>;
+}
 
 /** The declared refusals of a .ddoc copy that mean no copy can be made from the original at all. */
 const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gone', '/errors/document/version-not-kept'];
@@ -82,7 +93,8 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
     template: `
         <div class="dtmpl-editor-dialog" [class.dtmpl-editor-dialog--fullscreen]="fullscreen()"
              [class.dtmpl-editor-dialog--hosted]="host !== null"
-             [class.dtmpl-editor-dialog--narrow]="narrow()">
+             [class.dtmpl-editor-dialog--narrow]="narrow()"
+             [attr.inert]="host !== null && saving() ? '' : null">
             @if (narrow()) {
             <!-- Page setup of a narrow screen opens here: at the top, at the end. -->
             <span class="dtmpl-editor-dialog__options-origin" cdkOverlayOrigin #optionsOrigin="cdkOverlayOrigin"></span>
@@ -158,7 +170,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                         @if (n !== 'unreadable' && copyable()) {
                             <button class="cms-btn cms-btn-sm cms-btn-primary" type="button" (click)="saveAsCopy()">Save as a copy</button>
                         } @else if (n !== 'unreadable') {
-                            <span>Download as .docx keeps your edits.</span>
+                            <span data-test="keep-your-edits">{{ keepEdits() }}</span>
                         }
                     </span>
                 </div>
@@ -194,6 +206,24 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                 </div>
             }
 
+            @if (pictureLines().length > 0) {
+                <div class="dtmpl-editor-dialog__losses" role="status" data-test="document-pictures">
+                    <i class="bi bi-image" aria-hidden="true"></i>
+                    <div>
+                        @for (line of pictureLines(); track line) { <div>{{ line }}</div> }
+                    </div>
+                    <button type="button" class="cms-btn cms-btn-sm" (click)="picturesNotPutIn.set(0); picturesNotSaved.set(0)">Got it</button>
+                </div>
+            }
+
+            @if (formatsToSay()) {
+                <div class="dtmpl-editor-dialog__losses" role="status" data-test="document-formats">
+                    <i class="bi bi-fonts" aria-hidden="true"></i>
+                    <div>{{ formatsLine }}</div>
+                    <button type="button" class="cms-btn cms-btn-sm" (click)="formatsRead.set(formatsNotSaved())">Got it</button>
+                </div>
+            }
+
             <div class="dtmpl-editor-dialog__body"
                  [class.dtmpl-editor-dialog__body--split]="preview() && !narrow()">
                 @if (loading()) {
@@ -221,6 +251,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                             [content]="editorContent()"
                             (contentChange)="onContentChange($event)"
                             (keptRemoveRequested)="onKeptRemove($event)"
+                            (picturesLeftOut)="picturesNotPutIn.set($any($event))"
                             [preserveDocumentFormatting]="isDdoc()"
                             [paragraphStyles]="paragraphStyles()"
                             [defaultTabStop]="defaultTabStop()"
@@ -281,12 +312,14 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
 
             <!-- Beside the zoom of a paged document; a file without pages has no zoom and shows it in the bar below. -->
             <ng-template #sideBySide>
+                @if (hasExits()) {
                 <button type="button" class="cms-btn cms-btn-sm" data-test="document-side-by-side"
                         [class.cms-btn-primary]="preview()" [attr.aria-pressed]="preview()"
                         [title]="previewTitle()" [attr.aria-label]="previewTitle()"
                         (click)="preview.set(!preview())">
                     <i class="bi bi-layout-split" aria-hidden="true"></i>
                 </button>
+                }
             </ng-template>
 
             <ng-template #paper>
@@ -637,6 +670,8 @@ export class DtmplEditorDialogComponent {
     readonly dtmplAdapter       = inject(DTMPL_CONTENT_ADAPTER, { optional: true });
 
     readonly node = this.data.node;
+    /** The file a copy is made from, by its id: the one opened, and after a copy the copy, where its write named it. */
+    private source = this.node.id;
 
     /**
      * The file this editor writes to, and the version of it the open content was read at (the read's `contentHash`).
@@ -660,7 +695,15 @@ export class DtmplEditorDialogComponent {
      * that named no version.
      */
     readonly copyable = computed<boolean>(() => !this.isDdoc()
-        || (this.notice() !== 'deleted' && this.target().version !== null));
+        || (this.hasExits() && this.notice() !== 'deleted' && this.target().version !== null));
+
+    /** Whether what stands in the editor can be downloaded, previewed as a PDF and saved as a copy. */
+    protected readonly hasExits = computed<boolean>(() => canLeaveTheEditor(this.node.path ?? ''));
+
+    /** How the edits are kept where neither a save nor a copy can be made. */
+    protected readonly keepEdits = computed<string>(() => this.hasExits()
+        ? 'Download as .docx keeps your edits.'
+        : 'Copy the text you want to keep before you reload or close.');
 
     /** Current editor content (HTML, post-adapter). The adapter handles the
      *  dtmpl->HTML projection on input and HTML->dtmpl on save. */
@@ -741,6 +784,18 @@ export class DtmplEditorDialogComponent {
      * stale), as lines a person reads; empty when nothing was lost. Shown above the editor until dismissed.
      */
     readonly losses = signal<readonly string[]>([]);
+    /** Pictures of the last paste or drop that did not come in, and those the last save left out of the file. */
+    readonly picturesNotPutIn = signal(0);
+    readonly picturesNotSaved = signal(0);
+    readonly pictureLines = computed<readonly string[]>(() => pictureLines(this.picturesNotPutIn(), this.picturesNotSaved()));
+    /**
+     * The formats the last save left out, and those of them the person has read of. The text goes on naming them, so every
+     * save answers them again: it is said once more only when there are others, or more places.
+     */
+    readonly formatsNotSaved = signal<readonly UnknownFormat[]>([]);
+    readonly formatsRead = signal<readonly UnknownFormat[]>([]);
+    readonly formatsToSay = computed(() => moreFormats(this.formatsNotSaved(), this.formatsRead()));
+    readonly formatsLine = FORMATS_NOT_SAVED;
     /** Why the server opens this file read-only (floating objects it cannot yet keep through a save), or null. */
     readonly readOnlyReason = signal<string | null>(null);
     /** The file's own paragraph styles, for the editor's style list; none for a file that names none. */
@@ -776,7 +831,7 @@ export class DtmplEditorDialogComponent {
         const waiting = this.downloading() ? 'The file is being prepared.' : null;
         const count = this.noteCount();
         return [
-            ...(this.documentPreview() ? [
+            ...(this.documentPreview() && this.hasExits() ? [
                 { id: 'download-docx', label: 'Download as Word', place: 'download' as const, disabledReason: waiting, run: () => this.downloadAs('docx') },
                 { id: 'download-pdf', label: 'Download as PDF', place: 'download' as const, disabledReason: waiting, run: () => this.downloadAs('pdf') },
             ] : []),
@@ -817,6 +872,9 @@ export class DtmplEditorDialogComponent {
      * section the file has. Null until the first load lands.
      */
     private readonly ddocPayload = signal<DdocPayload | null>(null);
+
+    /** Which section of the file each section in the editor is: a break deleted, moved or copied changes that. */
+    private sections = SectionPlaces.NONE;
 
     /**
      * The paper the whole document is on, as the author has it NOW.
@@ -1196,6 +1254,10 @@ export class DtmplEditorDialogComponent {
                     this.notice.set(payload.contentHash ? null : 'unversioned');
                     this.ddocPayload.set(payload);
                     this.losses.set(lossLines(payload));
+                    this.picturesNotPutIn.set(0);
+                    this.picturesNotSaved.set(0);
+                    this.formatsNotSaved.set([]);
+                    this.formatsRead.set([]);
                     const read = payload as Partial<DocxRead>;
                     this.readOnlyReason.set(read.readOnlyReason ?? null);
                     this.paragraphStyles.set(paragraphStylesOf(read));
@@ -1203,9 +1265,8 @@ export class DtmplEditorDialogComponent {
                     this.documentDefaults.set(documentDefaultsOf(read));
                     const line = read.readOnlyReason ? null : placedLine(read.placed ?? []);
                     this.mayMove.set(line);
-                    this.editorContent.set(
-                        joinDdocSections(payload.sections),
-                    );
+                    this.sections = SectionPlaces.of(payload.sections.length, payload.contentHash ?? null);
+                    this.editorContent.set(this.sections.join(payload.sections));
                     this.seedDdocPaper(payload);
                     this.ddocFootnotes.set({ ...payload.footnotes });
                     this.ddocEditedNotes.set({});
@@ -1358,10 +1419,10 @@ export class DtmplEditorDialogComponent {
      * Used by the save, the live preview and the download alike, so what an
      * author previews is the paper they just chose rather than the one on disk.
      */
-    private ddocSectionsToSend(html: string): DdocSectionEdit[] {
+    private ddocSectionsToSend(html: string): DdocSectionSent[] {
         const page = this.ddocPage();
 
-        return splitDdocSections(html, this.ddocPaperDirty() && null !== page ? page : undefined);
+        return this.sections.sent(html, this.ddocPaperDirty() && null !== page ? page : undefined);
     }
 
     /**
@@ -1423,10 +1484,12 @@ export class DtmplEditorDialogComponent {
         }
 
         // The content and the version it is at, from one read: the version every save of this content names.
-        this.http.get<{ content: string; contentHash?: string | null }>(url).pipe(
+        this.http.get<{ content: string; contentHash?: string | null; fileId?: string | null }>(url).pipe(
             takeUntilDestroyed(this.destroyRef),
         ).subscribe({
-            next: ({ content, contentHash }) => {
+            next: ({ content, contentHash, fileId }) => {
+                // Read by its path: another file may stand there by now, and a copy is made from what was read.
+                this.source = fileId || this.source;
                 this.target.update(t => ({ ...t, version: contentHash ?? null }));
                 this.notice.set(contentHash ? null : 'unversioned');
                 this.editorContent.set(content ?? '');
@@ -1512,7 +1575,8 @@ export class DtmplEditorDialogComponent {
         }
 
         this.saving.set(true);
-        const stored = this.dtmplAdapter?.toStorage(this.editorContent()) ?? this.editorContent();
+        const sent = this.asSent();
+        const stored = this.dtmplAdapter?.toStorage(sent.html) ?? sent.html;
         const headers = new HttpHeaders({ 'If-Match': `"${version}"` });
 
         // The answer names the files the saved body shows that a visitor with no account may not read
@@ -1520,7 +1584,7 @@ export class DtmplEditorDialogComponent {
         this.http.put<{ contentHash?: string | null; hiddenFromVisitors?: readonly HiddenFromVisitorsFile[] }>(url, { content: stored }, { headers }).pipe(
             takeUntilDestroyed(this.destroyRef),
         ).subscribe({
-            next: res => this.savedTemplate(res),
+            next: res => this.savedTemplate(res, sent),
             // A bare 'Save failed' hides the one thing the author needs. The
             // seeded templates under `.templates/` are mode 0444, so the real
             // answer is "Permission denied: cannot write <path>" - and without
@@ -1540,13 +1604,13 @@ export class DtmplEditorDialogComponent {
     }
 
     /** A template saved: the version it is at now, the edits stored, and the files visitors may not read named. */
-    private savedTemplate(res: { contentHash?: string | null; hiddenFromVisitors?: readonly HiddenFromVisitorsFile[] } | null): string | null {
+    private savedTemplate(res: { contentHash?: string | null; hiddenFromVisitors?: readonly HiddenFromVisitorsFile[] } | null, sent: SentEdits): string | null {
         const next = res?.contentHash ?? null;
         this.target.update(t => ({ ...t, version: next }));
         if (next === null) {
             this.notice.set('unversioned');
         }
-        this.dirty.set(false);
+        this.storedUpTo(sent);
         this.saving.set(false);
         const warning = hiddenFromVisitorsMessage(hiddenFromVisitorsOf(res));
         if (warning === null) {
@@ -1557,19 +1621,44 @@ export class DtmplEditorDialogComponent {
         return next;
     }
 
-    /** A document saved: the version it is at now, and its paper and notes stored. */
-    private savedDocument(res: { contentHash?: string | null } | null): string | null {
+    /** The edits as they are now: what a save takes, to be told from what changes after it. */
+    private asSent(): SentEdits {
+        return { html: this.editorContent(), page: this.ddocPage(), notes: this.ddocEditedNotes() };
+    }
+
+    /**
+     * Everything `sent` is stored; what changed since stays unsaved. In a page nothing can be typed while a save is on its
+     * way, since the page takes the file as saved whatever is said here, but a picture may still arrive in the text. The
+     * paper and the notes that are stored are not said again by the next save, which is what lets somebody else's change
+     * of them survive it.
+     */
+    private storedUpTo(sent: SentEdits): void {
+        const paper = this.ddocPage() !== sent.page;
+        const notes = Object.entries(this.ddocEditedNotes()).filter(([id, html]) => sent.notes[id] !== html);
+        this.ddocPaperDirty.set(paper);
+        this.ddocEditedNotes.set(Object.fromEntries(notes));
+        this.dirty.set(paper || notes.length > 0 || this.editorContent() !== sent.html);
+    }
+
+    /** The formats a save or a copy left out. An answer that does not say leaves the line as it stands. */
+    private formatsLeftOut(res: DocumentSaved | null): void {
+        const now = res?.unknownFormats;
+        if (now === undefined) return;
+        this.formatsRead.update((read) => stillRead(now, read));
+        this.formatsNotSaved.set(now);
+    }
+
+    /** A document saved: the version it is at now, where its sections stand, and its paper and notes stored. */
+    private savedDocument(res: DocumentSaved | null, sent: SentEdits): string | null {
         const next = res?.contentHash ?? null;
+        this.sections = this.sections.saved(sent.html);
+        this.picturesNotSaved.set(res?.droppedPictures ?? 0);
+        this.formatsLeftOut(res);
         this.target.update(t => ({ ...t, version: next }));
         if (next === null) {
             this.notice.set('unversioned');
         }
-        this.dirty.set(false);
-        // The paper is on disk now, so the next save has nothing to say about it - and leaving `page` out is what lets
-        // somebody else's paper edit survive that save.
-        this.ddocPaperDirty.set(false);
-        // Same contract for the notes: what was sent is stored, so the next save should mention none of them.
-        this.ddocEditedNotes.set({});
+        this.storedUpTo(sent);
         this.saving.set(false);
         this.toast.success('Saved', this.fileName());
         return next;
@@ -1577,7 +1666,8 @@ export class DtmplEditorDialogComponent {
 
     /**
      * Hosted: once the file is read the host is told it can save, or why it cannot (unread, or its version unread);
-     * and each time the edits go from saved to changed, the host is told.
+     * and each time the edits go from saved to changed, the host is told; again when it goes back to editing with
+     * something unsaved, since it takes the file as saved after every save and hears no change while it is read only.
      */
     private tellHost(): void {
         const host = this.host;
@@ -1603,7 +1693,7 @@ export class DtmplEditorDialogComponent {
             });
         });
         effect(() => {
-            if (this.dirty()) untracked(() => host.changed());
+            if (this.dirty() && !host.readOnly()) untracked(() => host.changed());
         });
     }
 
@@ -1618,21 +1708,22 @@ export class DtmplEditorDialogComponent {
             if (!granted) throw new HostedSaveRefused(403, null);
         }
         this.saving.set(true);
+        const sent = this.asSent();
         try {
             let next: string | null;
             if (this.isDdoc()) {
                 const res = await firstValueFrom(this.ddocs.write(
-                    this.target().path, version, this.ddocSectionsToSend(this.editorContent()), this.ddocFootnotesToSend(),
+                    this.target().path, version, this.ddocSectionsToSend(sent.html), this.ddocFootnotesToSend(),
                 ));
-                next = this.savedDocument(res);
+                next = this.savedDocument(res, sent);
             } else {
                 const url = this.fileContentUrl();
                 if (!url) throw new HostedSaveRefused(0, null);
-                const stored = this.dtmplAdapter?.toStorage(this.editorContent()) ?? this.editorContent();
+                const stored = this.dtmplAdapter?.toStorage(sent.html) ?? sent.html;
                 const res = await firstValueFrom(this.http.put<{ contentHash?: string | null; hiddenFromVisitors?: readonly HiddenFromVisitorsFile[] }>(
                     url, { content: stored }, { headers: new HttpHeaders({ 'If-Match': `"${version}"` }) },
                 ));
-                next = this.savedTemplate(res);
+                next = this.savedTemplate(res, sent);
             }
             return next ?? version;
         } catch (err: unknown) {
@@ -1670,7 +1761,7 @@ export class DtmplEditorDialogComponent {
      */
     async saveAsCopy(): Promise<void> {
         if (!this.copyable()) {
-            this.toast.error('No copy can be made of this document here', 'Download as .docx keeps your edits.');
+            this.toast.error('No copy can be made of this document here', this.keepEdits());
 
             return;
         }
@@ -1697,18 +1788,21 @@ export class DtmplEditorDialogComponent {
         }
         const binaryUrl = this.store.selectSnapshot(AppConfigState.manifest)?.vfs?.binaryWriteUrl;
         if (!binaryUrl) return;
-        const stored = this.dtmplAdapter?.toStorage(this.editorContent()) ?? this.editorContent();
+        const sent = this.asSent();
+        const stored = this.dtmplAdapter?.toStorage(sent.html) ?? sent.html;
         const form = new FormData();
         form.append('path', copyPath);
         form.append('overwrite', '0');
+        if (this.source) form.append('copyOf', this.source);
         form.append('file', new Blob([stored], { type: this.node.mimeType ?? 'text/x-dtmpl' }), chosen.trim());
-        this.http.post<{ contentHash?: string | null }>(binaryUrl, form).pipe(
+        this.http.post<{ id?: string; contentHash?: string | null }>(binaryUrl, form).pipe(
             takeUntilDestroyed(this.destroyRef),
         ).subscribe({
             next: res => {
                 this.target.set({ path: copyPath, version: res?.contentHash ?? null });
+                this.source = res?.id || this.source;
                 this.notice.set(res?.contentHash ? null : 'unversioned');
-                this.dirty.set(false);
+                this.storedUpTo(sent);
                 this.toast.success('Saved as a copy', chosen.trim());
             },
             error: (err: unknown) => {
@@ -1724,15 +1818,17 @@ export class DtmplEditorDialogComponent {
     private copyDdoc(copyPath: string, name: string): void {
         const version = this.target().version;
         if (version === null) return;
-        this.ddocs.copy(copyPath, this.target().path, version, this.ddocSectionsToSend(this.editorContent()), this.ddocFootnotesToSend())
+        const sent = this.asSent();
+        this.ddocs.copy(copyPath, this.target().path, version, this.ddocSectionsToSend(sent.html), this.ddocFootnotesToSend())
             .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe({
                 next: res => {
+                    this.sections = this.sections.saved(sent.html);
                     this.target.set({ path: res?.path ?? copyPath, version: res?.contentHash ?? null });
+                    this.picturesNotSaved.set(res?.droppedPictures ?? 0);
+                    this.formatsLeftOut(res);
                     this.notice.set(res?.contentHash ? null : 'unversioned');
-                    this.dirty.set(false);
-                    this.ddocPaperDirty.set(false);
-                    this.ddocEditedNotes.set({});
+                    this.storedUpTo(sent);
                     this.toast.success('Saved as a copy', name);
                 },
                 error: (err: unknown) => {
@@ -1758,11 +1854,12 @@ export class DtmplEditorDialogComponent {
             return;
         }
         this.saving.set(true);
+        const sent = this.asSent();
 
-        this.ddocs.write(this.target().path, version, this.ddocSectionsToSend(this.editorContent()), this.ddocFootnotesToSend())
+        this.ddocs.write(this.target().path, version, this.ddocSectionsToSend(sent.html), this.ddocFootnotesToSend())
             .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe({
-                next: res => this.savedDocument(res),
+                next: res => this.savedDocument(res, sent),
                 // The same reason the DTMPL save says this: a bare "Save
                 // failed" hides the one thing the author needs, and a document
                 // under a read-only folder refuses with the path in the

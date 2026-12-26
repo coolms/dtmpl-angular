@@ -31,6 +31,55 @@ export type {
 /** A `.ddoc` as read: the document, and the version it was read at (null when the file has none). */
 export type DdocRead = DdocPayload & { readonly contentHash?: string | null };
 
+/** What a save or a copy answers: the version written, and how many pictures of the text are not in it. */
+export interface DocumentSaved {
+    readonly contentHash?: string | null;
+    readonly droppedPictures?: number;
+    /** The formats the text names and the document does not have, each with the places that name it. Absent: not known. */
+    readonly unknownFormats?: readonly UnknownFormat[];
+}
+
+/** A format named in the text that the document has nothing for, nearly always one of the document a text was pasted from. */
+export interface UnknownFormat {
+    readonly id: string;
+    readonly places: number;
+}
+
+/** What to say of formatting that a save left out. No number: a pasted table alone is many places. */
+export const FORMATS_NOT_SAVED = 'The text is saved, but some of its formatting is not, such as small caps or the borders of a paragraph.'
+    + ' This happens to text pasted from another document.';
+
+/** Whether there is more of these than was read: a format that was not among them, or one in more places. */
+export function moreFormats(now: readonly UnknownFormat[], read: readonly UnknownFormat[]): boolean {
+    return now.some(({ id, places }) => places > placesOf(read, id));
+}
+
+/** What was read, as far as it still stands: a format that is gone and comes again is said again. */
+export function stillRead(now: readonly UnknownFormat[], read: readonly UnknownFormat[]): UnknownFormat[] {
+    return now.map(({ id, places }) => ({ id, places: Math.min(places, placesOf(read, id)) }));
+}
+
+function placesOf(formats: readonly UnknownFormat[], id: string): number {
+    return formats.find((one) => one.id === id)?.places ?? 0;
+}
+
+/** What to say of pictures that did not come into the text, and of those that did not come into the file. */
+export function pictureLines(notPutIn: number, notSaved: number): string[] {
+    const lines: string[] = [];
+    if (notPutIn > 0) {
+        lines.push(notPutIn === 1
+            ? 'One picture did not come in: it is only a web address, or of a kind that cannot be read here. Copy the picture by itself and paste it.'
+            : `${notPutIn} pictures did not come in: they are only web addresses, or of a kind that cannot be read here. Copy each picture by itself and paste it.`);
+    }
+    if (notSaved > 0) {
+        lines.push(notSaved === 1
+            ? 'One picture was not saved: it is only an address, or not a PNG, JPEG, GIF or BMP picture.'
+            : `${notSaved} pictures were not saved: they are only addresses, or not PNG, JPEG, GIF or BMP pictures.`);
+    }
+
+    return lines;
+}
+
 /** What could not be kept editable when a .docx was read afresh: kept as it came, or dropped with its reason. */
 export interface DocxLoss {
     readonly what: string;
@@ -135,6 +184,14 @@ export function isEditedAsDocx(path: string): boolean {
 }
 
 /**
+ * Whether the server makes a file, a PDF or a copy out of what stands in the editor. Not of a Word file: its endpoints
+ * answer the content alone, so nothing that needs the others is offered for one.
+ */
+export function canLeaveTheEditor(path: string): boolean {
+    return !isEditedAsDocx(path);
+}
+
+/**
  * The read's losses as lines a person reads, highest count first: the server's label, its count after a
  * multiplication sign when more than one, then "kept as they are, not editable here", or for a dropped one the
  * server's own words ("Text box: a save from the editor drops it"). `what` is the server's label
@@ -193,8 +250,8 @@ export class DdocDocumentService {
         version: string,
         sections: readonly DdocSectionEdit[],
         footnotes?: DdocFootnoteEdits,
-    ): Observable<{ contentHash?: string | null }> {
-        return this.http.put<{ contentHash?: string | null }>(
+    ): Observable<DocumentSaved> {
+        return this.http.put<DocumentSaved>(
             this.url('content', path),
             this.payload(sections, footnotes),
             { headers: this.ifMatch(version) },
@@ -212,8 +269,8 @@ export class DdocDocumentService {
         version: string,
         sections: readonly DdocSectionEdit[],
         footnotes?: DdocFootnoteEdits,
-    ): Observable<{ path?: string; contentHash?: string | null }> {
-        return this.http.post<{ path?: string; contentHash?: string | null }>(
+    ): Observable<DocumentSaved & { path?: string }> {
+        return this.http.post<DocumentSaved & { path?: string }>(
             `${this.url('copy', path)}&from=${encodeURIComponent(from)}`,
             this.payload(sections, footnotes),
             { headers: this.ifMatch(version) },

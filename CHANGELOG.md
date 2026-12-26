@@ -9,8 +9,31 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
-- **The Word dialog hands the editor a document's tab stops and defaults**: each paragraph style's tab stops and which style is the default (`paragraphStyles[].tabs`, `.default`), the default tab interval (`defaultTabStop`) and the document's own font and size (`documentDefaults`), as the server reads them; each checked, and anything that is not one is left out. The editor then places a tab at its stop and its boxes show the values in effect.
-
+- **The Word dialog hands the editor a document's tab stops and defaults**: each paragraph style's tab stops and which
+  style is the default (`paragraphStyles[].tabs`, `.default`), the default tab interval (`defaultTabStop`) and the
+  document's own font and size (`documentDefaults`), as the server reads them; each checked, and anything that is not one
+  is left out. The editor then places a tab at its stop and its boxes show the values in effect.
+- **Formatting that a save left out is told**: a text pasted from another Word document is saved, and what this document
+  has no format for (small caps, the borders of a paragraph) is not. A line over the text says so, once, and again only
+  for another format or more places of one. An answer without `unknownFormats` changes nothing.
+- **A copy names the file it was made from**: Save as a copy carries `copyOf`, the id of the file that was open, and after a
+  copy the id of that copy. A server that does not know the field passes over it.
+  Where the read of the text says which file it was, that one is named: another may have come to the same path since the
+  list was drawn.
+- **Nothing is taken as saved that was not**: text typed while a save was on its way, a late picture, a note or another
+  paper counted as saved though the save did not hold it. It stays unsaved now and goes with the next save. Drawn in a
+  page, which takes the file as saved after every save, the editor takes no typing while one is on its way.
+- **Each section of a document keeps its own paper, headers and footers when a section break is deleted, moved or
+  copied**: a save then says which section of the file each one was (`was`), and the text before a deleted break is of
+  the section after it, as in Word. They were paired by their place alone, so every section behind the break took the
+  paper and the headers of another, and the last one's were lost. Needs the @coolms/editor-angular that keeps a break's
+  value, and a server that reads `was`; with an earlier server a save is what it was.
+- **Pictures that a document cannot hold are named**: one line says how many pictures of a paste did not come in, and how
+  many a save or a copy left out of the file (`droppedPictures`). Nothing was said before. The line for a paste needs the
+  @coolms/editor-angular that counts them (`picturesLeftOut`).
+- **A Word file offers only what the server can do with it**: Download as Word, Download as PDF, the preview beside the
+  text and Save as a copy are not offered for a .docx or a .dotx, whose endpoints do not make them. Where a save is
+  refused, the notice says to copy the text to be kept before reloading or closing.
 - **A Word file opens with the Word tools** (profile `word`): a .docx or .dotx in the dialog has Word's marks,
   alignment, indents, line spacing, headings, lists, quote, table, page break, footnote, math and pictures, and no code
   block, callout, source or form field; a template keeps the document builder. Both count as paged (paper, preview).
