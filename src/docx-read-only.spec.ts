@@ -30,7 +30,7 @@ describe('DtmplEditorDialogComponent -- a .docx the server opens read-only', () 
     let http: HttpTestingController;
     let host: { readOnly: WritableSignal<boolean>; changed: Mock; refused: Mock; register: Mock; offer?: Mock } | null;
 
-    function open(readOnlyReason: string | null, hosted: boolean, placed: string[] = [], reading = false, offer?: Mock, path = PATH) {
+    function open(readOnlyReason: string | null, hosted: boolean, placed: string[] = [], reading = false, offer?: Mock, path = PATH, more: object = {}) {
         host = hosted ? { readOnly: signal(reading), changed: vi.fn(), refused: vi.fn(), register: vi.fn(), ...(offer ? { offer } : {}) } : null;
         TestBed.configureTestingModule({
             imports: [HttpClientTestingModule, DtmplEditorDialogComponent, NgxsModule.forRoot([AppConfigState])],
@@ -57,7 +57,7 @@ describe('DtmplEditorDialogComponent -- a .docx the server opens read-only', () 
         const fixture = TestBed.createComponent(DtmplEditorDialogComponent);
         fixture.detectChanges();
         for (const req of http.match(r => r.method === 'GET' && r.urlWithParams.endsWith(`/content?path=${encodeURIComponent(path)}`))) {
-            req.flush({ sections: [], footnotes: {}, contentHash: 'v1', source: 'from-package', losses: [], readOnlyReason, placed });
+            req.flush({ sections: [], footnotes: {}, contentHash: 'v1', source: 'from-package', losses: [], readOnlyReason, placed, ...more });
         }
         fixture.detectChanges();
         return fixture;
@@ -66,6 +66,19 @@ describe('DtmplEditorDialogComponent -- a .docx the server opens read-only', () 
     const el = (f: ReturnType<typeof open>): HTMLElement => f.nativeElement as HTMLElement;
     const saveButton = (f: ReturnType<typeof open>): HTMLButtonElement | undefined =>
         (Array.from(el(f).querySelectorAll('button')) as HTMLButtonElement[]).find(b => /Save/.test(b.textContent ?? ''));
+
+    it("hands the editor the file's tab stops and its own font, and nothing where the file states none", () => {
+        const given = (f: ReturnType<typeof open>): unknown[] => {
+            const editor = el(f).querySelector('coolms-editor') as unknown as Record<string, unknown>;
+            return [editor['paragraphStyles'], editor['defaultTabStop'], editor['documentDefaults']];
+        };
+        const styles = [{ id: 'Normal', name: 'Normal', default: true, tabs: 'left:6816' }];
+        const defaults = { fontFamily: 'Calibri', fontSizePt: 11 };
+        const stated = { paragraphStyles: styles, defaultTabStop: 567, documentDefaults: defaults };
+        expect(given(open(null, false, [], false, undefined, PATH, stated))).toEqual([styles, 567, defaults]);
+        TestBed.resetTestingModule();
+        expect(given(open(null, false))).toEqual([[], null, null]);
+    });
 
     it('hands its commands to a host that draws them, and draws no row of its own', () => {
         const offer = vi.fn();
