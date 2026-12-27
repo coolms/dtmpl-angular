@@ -9,7 +9,7 @@ import { of } from 'rxjs';
 import { AppConfigState, ErrorHandlerService } from '@coolms/core-angular';
 import {
     AuthoringContextService, ConfirmDialogService, EDITOR_HOST, HostedSaveRefused, NativeDialogService, ToastService,
-    UnsavedChangesService, VfsWriteAccessService, type HostedEditor,
+    UnsavedChangesService, VfsWriteAccessService, type HostedEditor, type HostedFileAddress,
 } from '@coolms/ui-angular';
 import type { ContentAdapter } from '@coolms/editor-angular';
 import { DTMPL_CONTENT_ADAPTER } from './dtmpl-content-adapter';
@@ -207,5 +207,98 @@ describe('DtmplEditorDialogComponent -- drawn in a host page', () => {
         const own: ContentAdapter = { toEditor: (stored) => `to ${stored}`, toStorage: (html) => `from ${html}` };
         translation = own;
         expect(adapterOf(open())).toBe(own);
+    });
+});
+
+/**
+ * A Word file of a page that names its addresses, as one somebody shared: its id is all there is of a path, and its name
+ * tells what it is. Everything goes to those addresses, and what needs a place among the person's own files is not there.
+ */
+describe('DtmplEditorDialogComponent -- a Word file whose page names its addresses', () => {
+    const ID = '/0192f0c1-7a5e-7c3d-9b1e-3f2a4d5c6b7a', AT = `/api/v1/document/docx/shared${ID}`;
+    const ADDRESS: HostedFileAddress = { open: AT, save: AT, withChanges: `${AT}?as=file` };
+    const READ = {
+        sections: [{ html: '<p>text</p>' }], footnotes: {}, contentHash: 'v1', source: 'from-package', losses: [],
+        paper: { sizes: [], margins: [] },
+    };
+    let http: HttpTestingController;
+    let host: { readOnly: WritableSignal<boolean>; changed: Mock; refused: Mock; register: Mock; address?: HostedFileAddress };
+    let request: Mock;
+
+    function open(address: HostedFileAddress | undefined, path: string) {
+        host = { readOnly: signal(false), changed: vi.fn(), refused: vi.fn(), register: vi.fn(), ...(address ? { address } : {}) };
+        request = vi.fn(() => of(false));
+        TestBed.configureTestingModule({
+            imports: [HttpClientTestingModule, DtmplEditorDialogComponent, NgxsModule.forRoot([AppConfigState])],
+            providers: [
+                { provide: DIALOG_DATA, useValue: { node: { id: 'n1', path, name: 'Offer.docx', mimeType: 'application/octet-stream' } } },
+                { provide: EDITOR_HOST, useValue: host },
+                { provide: NativeDialogService, useValue: {} },
+                { provide: ConfirmDialogService, useValue: {} },
+                { provide: ToastService, useValue: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } },
+                { provide: UnsavedChangesService, useValue: { watch: () => (): void => {} } },
+                { provide: ErrorHandlerService, useValue: { humanize: () => 'Refused.' } },
+                // Not writable by the person's own rights, as a file of somebody else: the server says what the share allows.
+                { provide: VfsWriteAccessService, useValue: { forNode: () => ({ writable: signal(false).asReadonly(), request }) } },
+                { provide: AuthoringContextService, useValue: { get: () => of({ themeSlug: null, css: [], js: [], contentMaxWidth: null }) } },
+                { provide: DocumentPageSizeService, useValue: {} },
+                { provide: DocumentPreviewService, useValue: {} },
+            ],
+        });
+        TestBed.overrideComponent(DtmplEditorDialogComponent, { set: { imports: [], schemas: [NO_ERRORS_SCHEMA] } });
+        http = TestBed.inject(HttpTestingController);
+        const fixture = TestBed.createComponent(DtmplEditorDialogComponent);
+        fixture.detectChanges();
+        return fixture;
+    }
+    const given = (): HostedEditor => host.register.mock.calls[0]![0] as HostedEditor;
+    afterEach(() => http.verify());
+
+    it('reads and saves it there, asks for no elevation, and offers no copy and no download', async () => {
+        const fixture = open(ADDRESS, ID);
+        http.expectOne(r => r.method === 'GET' && r.url === AT).flush(READ);
+        fixture.detectChanges();
+        const editor = fixture.componentInstance;
+        expect(host.refused).not.toHaveBeenCalled();
+        expect([editor.profileName(), editor.isDdoc(), editor.copyable()], 'a Word file by its address, whatever its type says').toEqual(['word', true, false]);
+        expect(given().copy).toBeUndefined();
+
+        const done = given().save('v1');
+        const save = http.expectOne(r => r.method === 'PUT' && r.url === AT);
+        expect(save.request.headers.get('If-Match')).toBe('"v1"');
+        expect(save.request.body.sections).toHaveLength(1);
+        save.flush({ contentHash: 'v2' });
+        expect(await done).toBe('v2');
+        expect(request).not.toHaveBeenCalled();
+    });
+
+    it('hands back the file with the edits in it, over the version named, with the body of a save, or the words of a refusal', async () => {
+        const fixture = open(ADDRESS, ID);
+        http.expectOne(AT).flush(READ);
+        fixture.detectChanges();
+        const done = given().withChanges!('v1');
+        const asked = http.expectOne(r => r.method === 'POST' && r.url === ADDRESS.withChanges);
+        expect(asked.request.headers.get('If-Match')).toBe('"v1"');
+        expect(asked.request.body.sections).toHaveLength(1);
+        asked.flush(new Blob(['PK']));
+        expect(await (await done).text()).toBe('PK');
+
+        const refused = given().withChanges!('v1').catch((err: unknown) => err);
+        http.expectOne(ADDRESS.withChanges).flush(
+            new Blob([JSON.stringify({ type: '/errors/document/version-not-kept', detail: 'The version you opened is not kept any more.' })]),
+            { status: 410, statusText: 'Gone' },
+        );
+        const said = await refused as HostedSaveRefused;
+        expect(said).toBeInstanceOf(HostedSaveRefused);
+        expect([said.status, said.sentence]).toEqual([410, 'The version you opened is not kept any more.']);
+    });
+
+    it('the control: without addresses the path is asked, elevation comes first, and there is no such file', async () => {
+        const fixture = open(undefined, '/docs/Offer.docx');
+        http.expectOne('/api/v1/document/docx/content?path=%2Fdocs%2FOffer.docx').flush(READ);
+        fixture.detectChanges();
+        expect(given().withChanges).toBeUndefined();
+        const refused = await given().save('v1').catch((err: unknown) => err) as HostedSaveRefused;
+        expect([refused.status, request.mock.calls.length]).toEqual([403, 1]);
     });
 });
