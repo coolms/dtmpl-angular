@@ -80,6 +80,11 @@ describe('DtmplEditorDialogComponent -- a .docx the server opens read-only', () 
         expect(given(open(null, false))).toEqual([[], null, null]);
     });
 
+    it('does not call a Word file a stored text: the server keeps what the editor has no unit for', () => {
+        const editor = el(open(null, false)).querySelector('coolms-editor') as unknown as { contentAdapter?: unknown };
+        expect(editor.contentAdapter).toBeNull();
+    });
+
     it('hands its commands to a host that draws them, and draws no row of its own', () => {
         const offer = vi.fn();
         const f = open(null, true, [], false, offer);

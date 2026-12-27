@@ -50,7 +50,7 @@ import {
 import { DocumentPreviewService } from './document-preview.service';
 import { PdfViewerComponent } from '@coolms/pdf-angular';
 import { DdocFootnotesPanelComponent } from './ddoc-footnotes-panel.component';
-import { DTMPL_CONTENT_ADAPTER } from './dtmpl-content-adapter';
+import { AS_STORED, DTMPL_CONTENT_ADAPTER } from './dtmpl-content-adapter';
 import { firstTimePlaced, placedLine } from './placed-things';
 import { SectionPlaces, type DdocSectionSent } from './section-places';
 import { HiddenFromVisitorsFile, hiddenFromVisitorsMessage, hiddenFromVisitorsOf } from './hidden-from-visitors';
@@ -257,7 +257,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gon
                             [defaultTabStop]="defaultTabStop()"
                             [documentDefaults]="documentDefaults()"
                             [readOnly]="(host?.readOnly() ?? false) || readOnlyReason() !== null"
-                            [contentAdapter]="isDdoc() ? null : dtmplAdapter">
+                            [contentAdapter]="isDdoc() ? null : textAdapter">
                             @if (!narrow() && sheet() !== null) {
                                 <span cmsEditorView><ng-container *ngTemplateOutlet="sideBySide" /></span>
                             }
@@ -668,6 +668,8 @@ export class DtmplEditorDialogComponent {
      * adapter", so the binding below passes it straight through.
      */
     readonly dtmplAdapter       = inject(DTMPL_CONTENT_ADAPTER, { optional: true });
+    /** What the editor is given for a template, in every host: it holds a stored text. */
+    protected readonly textAdapter = this.dtmplAdapter ?? AS_STORED;
 
     readonly node = this.data.node;
     /** The file a copy is made from, by its id: the one opened, and after a copy the copy, where its write named it. */

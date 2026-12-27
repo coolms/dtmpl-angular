@@ -9,6 +9,8 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
+- **A template is a stored text in every host**: where the host gives no translation of the widgets, the editor is told so
+  all the same. It then opens a template that it cannot give back whole for reading only, as it does in a host with one.
 - **The Word dialog hands the editor a document's tab stops and defaults**: each paragraph style's tab stops and which
   style is the default (`paragraphStyles[].tabs`, `.default`), the default tab interval (`defaultTabStop`) and the
   document's own font and size (`documentDefaults`), as the server reads them; each checked, and anything that is not one
