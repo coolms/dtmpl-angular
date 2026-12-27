@@ -11,6 +11,8 @@ import {
     AuthoringContextService, ConfirmDialogService, EDITOR_HOST, HostedSaveRefused, NativeDialogService, ToastService,
     UnsavedChangesService, VfsWriteAccessService, type HostedEditor,
 } from '@coolms/ui-angular';
+import type { ContentAdapter } from '@coolms/editor-angular';
+import { DTMPL_CONTENT_ADAPTER } from './dtmpl-content-adapter';
 import { DtmplEditorDialogComponent } from './dtmpl-editor-dialog.component';
 import { DocumentPageSizeService } from './document-page-size.service';
 import { DocumentPreviewService } from './document-preview.service';
@@ -28,8 +30,11 @@ describe('DtmplEditorDialogComponent -- drawn in a host page', () => {
     let host: { readOnly: WritableSignal<boolean>; changed: Mock; refused: Mock; register: Mock };
     let writable: WritableSignal<boolean>;
     let request: Mock;
+    /** What the host gives for the widgets of a template: most hosts nothing. */
+    let translation: ContentAdapter | null;
 
     beforeEach(() => {
+        translation = null;
         host = { readOnly: signal(false), changed: vi.fn(), refused: vi.fn(), register: vi.fn() };
         writable = signal(true);
         request = vi.fn(() => of(true));
@@ -38,6 +43,7 @@ describe('DtmplEditorDialogComponent -- drawn in a host page', () => {
             providers: [
                 { provide: DIALOG_DATA, useValue: { node: { id: 'n1', path: PATH, name: 'en.dtmpl', mimeType: 'text/x-dtmpl', permissions: { write: true } } } },
                 { provide: EDITOR_HOST, useValue: host },
+                { provide: DTMPL_CONTENT_ADAPTER, useFactory: () => translation },
                 { provide: NativeDialogService, useValue: { input: () => Promise.resolve(null) } },
                 { provide: ConfirmDialogService, useValue: { confirmDiscard: () => of(true) } },
                 { provide: ToastService, useValue: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } },
@@ -183,5 +189,23 @@ describe('DtmplEditorDialogComponent -- drawn in a host page', () => {
         open({ content: '<p>text</p>', contentHash: null });
         expect(host.refused).toHaveBeenCalledWith('The version of this file could not be read, so it is never saved over.');
         expect(host.register).not.toHaveBeenCalled();
+    });
+
+    /** The adapter the editor of a page is given. */
+    const adapterOf = (fixture: ReturnType<typeof open>): ContentAdapter | null | undefined =>
+        ((fixture.nativeElement as HTMLElement).querySelector('coolms-editor') as unknown as { contentAdapter?: ContentAdapter | null }).contentAdapter;
+
+    it('tells the editor that a template is a stored text in a host with no translation of its own, and leaves the text as it is', () => {
+        const adapter = adapterOf(open());
+        const text = '<section class="lead"><p>{widget:media:1 preset="hero"}</p></section>';
+        expect(adapter, 'the editor holds a text against what it would write only where it is given one').toBeTruthy();
+        expect(adapter?.toEditor(text)).toBe(text);
+        expect(adapter?.toStorage(text)).toBe(text);
+    });
+
+    it('gives the editor the translation of the host where it has one', () => {
+        const own: ContentAdapter = { toEditor: (stored) => `to ${stored}`, toStorage: (html) => `from ${html}` };
+        translation = own;
+        expect(adapterOf(open())).toBe(own);
     });
 });
