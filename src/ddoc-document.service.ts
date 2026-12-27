@@ -134,24 +134,51 @@ export interface DocxParagraphStyle {
     readonly tabs?: string;
     /** The file's default paragraph style (`w:default`), which a paragraph with no style of its own takes. */
     readonly default?: boolean;
+    /** What the runs of a paragraph of the style show, in the words of `data-inherited`. */
+    readonly inherited?: Readonly<Record<string, unknown>>;
+    /** The spacing, indent and alignment such a paragraph shows, as `data-shown-spacing`, `-indent` and `-align` spell them. */
+    readonly shownSpacing?: string;
+    readonly shownIndent?: string;
+    readonly shownAlign?: string;
+    /** Whether it drops its space beside a neighbour of its own style. */
+    readonly shownContextual?: boolean;
 }
+
+/** A style as the editor takes it: what the read says of it, less what was not understood. */
+export type OfferedParagraphStyle = Omit<DocxParagraphStyle, 'basedOn'>;
 
 /** The longest distance a tab stop may stand at, Word's 22 inches in twips. */
 const MAX_TAB_TWIPS = 31680;
 
-/** The styles a read names that the editor can offer: an id and a name each, in the order read. */
-export function paragraphStylesOf(
-    read: Partial<DocxRead>,
-): { id: string; name: string; tabs?: string; default?: boolean }[] {
+/**
+ * The styles a read names that the editor can offer, in the order read: an id and a name each, and what else is said of
+ * them. The look goes on whole or not at all: letters without their spacing would be a look no style has.
+ */
+export function paragraphStylesOf(read: Partial<DocxRead>): OfferedParagraphStyle[] {
     return (read.paragraphStyles ?? [])
         .filter(s => typeof s?.id === 'string' && s.id !== '' && typeof s.name === 'string' && s.name.trim() !== '')
         .map(s => ({
             id: s.id,
             name: s.name.trim(),
             ...(s.default === true ? { default: true } : {}),
+            ...(s.inUse === true ? { inUse: true } : {}),
             // The editor reads the tokens and drops one it does not know; anything but text is no stops at all.
             ...(typeof s.tabs === 'string' && s.tabs.trim() !== '' ? { tabs: s.tabs } : {}),
+            ...lookOf(s),
         }));
+}
+
+/** How a paragraph of the style looks, for a read that says it; one from before the server did says nothing. */
+function lookOf(style: DocxParagraphStyle): Partial<OfferedParagraphStyle> {
+    const { inherited, shownSpacing, shownIndent, shownAlign } = style;
+    if (typeof inherited !== 'object' || inherited === null || Array.isArray(inherited) || typeof shownSpacing !== 'string') return {};
+    return {
+        inherited,
+        shownSpacing,
+        ...(typeof shownIndent === 'string' ? { shownIndent } : {}),
+        ...(typeof shownAlign === 'string' ? { shownAlign } : {}),
+        ...(style.shownContextual === true ? { shownContextual: true } : {}),
+    };
 }
 
 /** The document's default tab interval in twips, as the editor takes it; null for anything that is not one. */

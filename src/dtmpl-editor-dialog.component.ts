@@ -41,7 +41,7 @@ import {
     type DdocPaperCatalog,
     type DdocPaperSize,
     type DdocPayload,
-    type DocxRead, defaultTabStopOf, documentDefaultsOf, paragraphStylesOf } from './ddoc-document.service';
+    type DocxRead, defaultTabStopOf, documentDefaultsOf, type OfferedParagraphStyle, paragraphStylesOf } from './ddoc-document.service';
 import {
     DocumentPageSizeService,
     type DocumentPageSizeDto,
@@ -801,7 +801,7 @@ export class DtmplEditorDialogComponent {
     /** Why the server opens this file read-only (floating objects it cannot yet keep through a save), or null. */
     readonly readOnlyReason = signal<string | null>(null);
     /** The file's own paragraph styles, for the editor's style list; none for a file that names none. */
-    readonly paragraphStyles = signal<readonly { id: string; name: string; tabs?: string; default?: boolean }[]>([]);
+    readonly paragraphStyles = signal<readonly OfferedParagraphStyle[]>([]);
     /** The Word file's default tab interval in twips, for the editor's tabs past the last stop; null for Word's own. */
     readonly defaultTabStop = signal<number | null>(null);
     /** The Word file's own default font and size, for the editor's boxes; null unless the file states both. */

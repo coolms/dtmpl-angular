@@ -281,7 +281,7 @@ describe("a Word file's paragraph styles", () => {
             { id: 'BodyText', name: ' Body Text ', basedOn: 'Normal', inUse: true },
             { id: '', name: 'No id' },
             { id: 'NoName', name: '  ' },
-        ] })).toEqual([{ id: 'BodyText', name: 'Body Text' }]);
+        ] })).toEqual([{ id: 'BodyText', name: 'Body Text', inUse: true }]);
         expect(paragraphStylesOf({})).toEqual([]);
     });
 
@@ -295,6 +295,23 @@ describe("a Word file's paragraph styles", () => {
             { id: 'Heading1', name: 'heading 1' },
             { id: 'Odd', name: 'Odd' },
         ]);
+    });
+
+    it('hands on how a paragraph of a style looks, whole or not at all', () => {
+        const inherited = { fontFamily: { ascii: 'Arial', cs: null }, fontSize: 24, color: null, bold: true, italic: false };
+        const look = { inherited, shownSpacing: 'before:240 after:120 line:240:auto', shownIndent: 'left:720', shownAlign: 'center', shownContextual: true };
+        const least = { inherited, shownSpacing: 'before:0 after:0 line:240:auto' };
+        const seen = (style: object): object => {
+            const { id, name, ...rest } = paragraphStylesOf({ paragraphStyles: [{ id: 'Title', name: 'Title', ...style }] })[0];
+            expect([id, name]).toEqual(['Title', 'Title']);
+            return rest;
+        };
+        expect(seen(look)).toEqual(look);
+        expect(seen(least), 'no indent, no alignment of its own').toEqual(least);
+        expect(seen({ ...least, shownContextual: false, shownAlign: 7, shownIndent: null }), 'what is not one is left out').toEqual(least);
+
+        expect(seen({ ...look, shownSpacing: undefined }), 'letters without their spacing').toEqual({});
+        for (const odd of [null, 'bold', ['bold']]) expect(seen({ ...look, inherited: odd }), JSON.stringify(odd)).toEqual({});
     });
 });
 
