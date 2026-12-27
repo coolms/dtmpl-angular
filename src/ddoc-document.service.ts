@@ -1,6 +1,7 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type { DdocFootnoteEdits, DdocPayload, DdocSectionEdit } from '@coolms/ddoc';
+import { fileWithChanges, type HostedFileAddress } from '@coolms/ui-angular';
 import type { Observable } from 'rxjs';
 
 /*
@@ -263,9 +264,12 @@ export function lossLines(read: Pick<DocxRead, 'source' | 'losses'>): string[] {
 export class DdocDocumentService {
     private readonly http = inject(HttpClient);
 
-    /** The document and the version it is at, from one read: the version every save of it names. */
-    read(path: string): Observable<DocxRead> {
-        return this.http.get<DocxRead>(this.url('content', path));
+    /**
+     * The document and the version it is at, from one read: the version every save of it names. The file is known by its
+     * path, or by the addresses a page names for one that has no path among the person's own (one somebody shared).
+     */
+    read(file: string | HostedFileAddress): Observable<DocxRead> {
+        return this.http.get<DocxRead>(typeof file === 'string' ? this.url('content', file) : file.open);
     }
 
     /**
@@ -273,16 +277,26 @@ export class DdocDocumentService {
      * refused (412), a document gone is not made again (404).
      */
     write(
-        path: string,
+        file: string | HostedFileAddress,
         version: string,
         sections: readonly DdocSectionEdit[],
         footnotes?: DdocFootnoteEdits,
     ): Observable<DocumentSaved> {
         return this.http.put<DocumentSaved>(
-            this.url('content', path),
+            typeof file === 'string' ? this.url('content', file) : file.save,
             this.payload(sections, footnotes),
             { headers: this.ifMatch(version) },
         );
+    }
+
+    /** The document as it was at `version` with the edits merged in, as a file; nothing is written. Only of a file with addresses. */
+    withChanges(
+        address: HostedFileAddress,
+        version: string,
+        sections: readonly DdocSectionEdit[],
+        footnotes?: DdocFootnoteEdits,
+    ): Promise<Blob> {
+        return fileWithChanges(this.http, address, version, this.payload(sections, footnotes));
     }
 
     /**

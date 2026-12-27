@@ -638,6 +638,11 @@ export class DtmplEditorDialogComponent {
     private readonly dialogRef  = inject(DialogRef, { optional: true });
     /** The page this editor is drawn in, in place of its dialog; null when it is its own dialog. */
     protected readonly host     = inject(EDITOR_HOST, { optional: true });
+    /**
+     * Where the page says this Word file is read and saved, when it has no path among the person's own files (one somebody
+     * shared): then nothing here goes by the path, and nothing is offered that needs a place beside it.
+     */
+    private readonly address    = this.host?.address ?? null;
     private readonly data       = inject(DIALOG_DATA) as { node: VfsNodeDto };
     private readonly http       = inject(HttpClient);
     private readonly store      = inject(Store);
@@ -700,7 +705,7 @@ export class DtmplEditorDialogComponent {
         || (this.hasExits() && this.notice() !== 'deleted' && this.target().version !== null));
 
     /** Whether what stands in the editor can be downloaded, previewed as a PDF and saved as a copy. */
-    protected readonly hasExits = computed<boolean>(() => canLeaveTheEditor(this.node.path ?? ''));
+    protected readonly hasExits = computed<boolean>(() => this.address === null && canLeaveTheEditor(this.node.path ?? ''));
 
     /** How the edits are kept where neither a save nor a copy can be made. */
     protected readonly keepEdits = computed<string>(() => this.hasExits()
@@ -764,7 +769,7 @@ export class DtmplEditorDialogComponent {
         // A `.ddoc` needs no marker and no path convention: its MIME says it is
         // a paged document, which is the point of giving it one.
         // A Word file is edited with Word's own tools (the `word` profile); a template keeps the document builder.
-        if (isEditedAsDocx(this.node.path ?? '')) return 'word';
+        if (this.address !== null || isEditedAsDocx(this.node.path ?? '')) return 'word';
         return isTemplate || isAuthoredDocument || this.isDdoc() ? 'document-builder' : 'admin';
     });
 
@@ -779,7 +784,7 @@ export class DtmplEditorDialogComponent {
      * toolbar profile - is the same editor. Only the three things that touch
      * the FILE differ, and each branches on this.
      */
-    readonly isDdoc = computed<boolean>(() => DDOC_DOCUMENT_MIME === (this.node.mimeType ?? '') || isEditedAsDocx(this.node.path));
+    readonly isDdoc = computed<boolean>(() => this.address !== null || DDOC_DOCUMENT_MIME === (this.node.mimeType ?? '') || isEditedAsDocx(this.node.path));
 
     /**
      * What could not be kept editable when a .docx was read afresh (no part of ours, or one an outside edit made
@@ -1249,7 +1254,7 @@ export class DtmplEditorDialogComponent {
      */
     private loadDdoc(): void {
         // The document and the version it is at, from one read: the version every save of it names.
-        this.ddocs.read(this.target().path).pipe(takeUntilDestroyed(this.destroyRef))
+        this.ddocs.read(this.address ?? this.target().path).pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe({
                 next: (payload) => {
                     this.target.update(t => ({ ...t, version: payload.contentHash ?? null }));
@@ -1690,7 +1695,16 @@ export class DtmplEditorDialogComponent {
                 } else if (notice === 'unversioned') {
                     host.refused('The version of this file could not be read, so it is never saved over.');
                 } else {
-                    host.register({ save: version => this.saveOver(version), text: () => this.editorContent() });
+                    const address = this.address;
+                    host.register({
+                        save: version => this.saveOver(version),
+                        text: () => this.editorContent(),
+                        ...(address === null ? {} : {
+                            withChanges: (version: string) => this.ddocs.withChanges(
+                                address, version, this.ddocSectionsToSend(this.asSent().html), this.ddocFootnotesToSend(),
+                            ),
+                        }),
+                    });
                 }
             });
         });
@@ -1705,7 +1719,8 @@ export class DtmplEditorDialogComponent {
      * (404) is refused and nothing is overwritten or made again; any other refusal carries the server's sentence.
      */
     async saveOver(version: string): Promise<string> {
-        if (!this.access.writable()) {
+        // Of a file somebody shared the server alone says who may write it: no elevation reaches it.
+        if (this.address === null && !this.access.writable()) {
             const granted = await firstValueFrom(this.access.request(), { defaultValue: false });
             if (!granted) throw new HostedSaveRefused(403, null);
         }
@@ -1715,7 +1730,7 @@ export class DtmplEditorDialogComponent {
             let next: string | null;
             if (this.isDdoc()) {
                 const res = await firstValueFrom(this.ddocs.write(
-                    this.target().path, version, this.ddocSectionsToSend(sent.html), this.ddocFootnotesToSend(),
+                    this.address ?? this.target().path, version, this.ddocSectionsToSend(sent.html), this.ddocFootnotesToSend(),
                 ));
                 next = this.savedDocument(res, sent);
             } else {
@@ -1843,7 +1858,7 @@ export class DtmplEditorDialogComponent {
 
     /** The file's name alone, as the header shows it: the folder it is in is not the editor's to show. */
     protected fileName(): string {
-        return this.target().path.split('/').pop() ?? this.node.name;
+        return this.address !== null ? this.node.name : this.target().path.split('/').pop() ?? this.node.name;
     }
 
     private saveDdoc(): void {

@@ -9,6 +9,9 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
+- **A Word file can be read and saved at an address its page names** (`EditorHost.address`), for a file somebody shared,
+  which has no path among the person's own. No copy is offered of one, since there is no place beside it; the page can
+  ask for the file with the changes made in it.
 - **The Word dialog hands the editor the look of a document's styles** (`paragraphStyles[].inherited`, `.shownSpacing`,
   `.shownIndent`, `.shownAlign`, `.shownContextual`) and which of them the document uses (`.inUse`), so that the list of
   styles can show a sample of each and a style chosen is seen at once.
