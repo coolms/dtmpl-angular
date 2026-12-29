@@ -293,11 +293,56 @@ describe('DtmplEditorDialogComponent -- a Word file whose page names its address
         expect([said.status, said.sentence]).toEqual([410, 'The version you opened is not kept any more.']);
     });
 
+    const COPY = '/api/v1/document/docx/copy?path=%2Fdocs%2FMine.docx&from=%2Fdocs%2FOffer.docx';
+    const refusedCopy = async (type: string | null, status: number): Promise<[number, string | null]> => {
+        const refused = given().copy!('Mine.docx').catch((err: unknown) => err);
+        http.expectOne(COPY).flush(type === null ? null : { type, title: 'No', detail: 'The words of the server.' }, { status, statusText: 'No' });
+        const said = await refused as HostedSaveRefused;
+        expect(said).toBeInstanceOf(HostedSaveRefused);
+        return [said.status, said.sentence];
+    };
+
+    it('makes a copy of what stands on the screen, over the version opened, and stays at its own file with the edits unsaved', async () => {
+        const fixture = open(undefined, '/docs/Offer.docx');
+        http.expectOne(r => r.method === 'GET').flush(READ);
+        fixture.detectChanges();
+        fixture.componentInstance.onContentChange('<p>mine</p>');
+        host.readOnly.set(true);
+        fixture.detectChanges();
+        const done = given().copy!('Mine');
+        const asked = http.expectOne(COPY);
+        expect([asked.request.method, asked.request.headers.get('If-Match')]).toEqual(['POST', '"v1"']);
+        expect(JSON.stringify(asked.request.body.sections), 'the edits, and not what was read').toContain('<p>mine</p>');
+        asked.flush({ path: '/docs/Mine.docx', contentHash: 'c1', droppedPictures: 1, unknownFormats: [{ id: 'x', places: 2 }] });
+        const copy = await done;
+        expect(copy.path).toBe('/docs/Mine.docx');
+        expect(copy.said).toEqual([expect.stringContaining('One picture was not saved'), expect.stringContaining('some of its formatting is not')]);
+        expect([fixture.componentInstance.dirty(), fixture.componentInstance.saving()]).toEqual([true, false]);
+
+        const elsewhere = given().copy!('Mine.docx', '/home/u');
+        http.expectOne('/api/v1/document/docx/copy?path=%2Fhome%2Fu%2FMine.docx&from=%2Fdocs%2FOffer.docx').flush({ contentHash: 'c2' });
+        expect(await elsewhere).toEqual({ path: '/home/u/Mine.docx', said: [] });
+    });
+
+    it('a refused copy says why: gone and no longer kept by their status, a missing folder as a sentence alone', async () => {
+        const fixture = open(undefined, '/docs/Offer.docx');
+        http.expectOne(r => r.method === 'GET').flush(READ);
+        fixture.detectChanges();
+        const said = 'The words of the server.';
+        expect(await refusedCopy('/errors/document/name-taken', 409)).toEqual([409, said]);
+        expect(await refusedCopy('/errors/document/original-gone', 404)).toEqual([404, said]);
+        expect(await refusedCopy('/errors/document/folder-not-found', 404)).toEqual([0, said]);
+        expect(await refusedCopy('/errors/document/version-not-kept', 410)).toEqual([410, said]);
+        const [status, sentence] = await refusedCopy(null, 500);
+        expect(status).toBe(500);
+        expect(sentence).toBeTruthy();
+    });
+
     it('the control: without addresses the path is asked, elevation comes first, and there is no such file', async () => {
         const fixture = open(undefined, '/docs/Offer.docx');
         http.expectOne('/api/v1/document/docx/content?path=%2Fdocs%2FOffer.docx').flush(READ);
         fixture.detectChanges();
-        expect(given().withChanges).toBeUndefined();
+        expect([given().withChanges, given().copyNeedsOriginal]).toEqual([undefined, true]);
         const refused = await given().save('v1').catch((err: unknown) => err) as HostedSaveRefused;
         expect([refused.status, request.mock.calls.length]).toEqual([403, 1]);
     });
