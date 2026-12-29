@@ -21,7 +21,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject, catchError, debounceTime, firstValueFrom, map, of, switchMap } from 'rxjs';
 import { AuthoringContextDto, AuthoringContextService, CmsContextFrameComponent, ConfirmDialogService, NativeDialogService, ToastService, VfsWriteAccessService, UnsavedChangesService, VfsNodeDto } from '@coolms/ui-angular';
 import { CoolmsEditorComponent, type KeptRemoveRequest, type PageGeometry } from '@coolms/editor-angular';
-import { CmsSplitButtonComponent, EDITOR_HOST, HostedSaveRefused, type HostedCommand } from '@coolms/ui-angular';
+import { CmsSplitButtonComponent, EDITOR_HOST, HostedSaveRefused, type HostedCommand, type HostedCopy } from '@coolms/ui-angular';
 import {
     DDOC_CUSTOM_SIZE,
     DDOC_DOCUMENT_MIME,
@@ -68,8 +68,9 @@ interface SentEdits {
     readonly notes: Readonly<Record<string, string | null>>;
 }
 
+const ORIGINAL_GONE = '/errors/document/original-gone';
 /** The declared refusals of a .ddoc copy that mean no copy can be made from the original at all. */
-const NO_COPY_FROM_ORIGINAL: readonly string[] = ['/errors/document/original-gone', '/errors/document/version-not-kept'];
+const NO_COPY_FROM_ORIGINAL: readonly string[] = [ORIGINAL_GONE, '/errors/document/version-not-kept'];
 
 /**
  * Generic body-editor for `.dtmpl` VFS files (variants and standalone).
@@ -1704,6 +1705,9 @@ export class DtmplEditorDialogComponent {
                                 address, version, this.ddocSectionsToSend(this.asSent().html), this.ddocFootnotesToSend(),
                             ),
                         }),
+                        ...(address === null && isEditedAsDocx(this.target().path) ? {
+                            copy: (name: string, folder?: string) => this.copyInPage(name, folder), copyNeedsOriginal: true,
+                        } : {}),
                     });
                 }
             });
@@ -1748,6 +1752,34 @@ export class DtmplEditorDialogComponent {
             if (err instanceof HostedSaveRefused) throw err;
             const status = err instanceof HttpErrorResponse ? err.status : 0;
             throw new HostedSaveRefused(status, status === 412 || status === 404 ? null : this.errors.humanize(err));
+        }
+    }
+
+    /**
+     * Hosted: what stands in a Word file's editor as a new file called `name`, beside it or in `folder`, never over a file. The
+     * server composes it from the file as it was at the version opened, so nothing saved since by somebody else is in it.
+     * This editor stays at its file with the edits unsaved: the page opens the copy. A name without the ending of the file
+     * takes it. Refused with 404 only where the file itself is gone; a missing folder is a sentence with 0.
+     */
+    private async copyInPage(name: string, folder?: string): Promise<HostedCopy> {
+        const { path, version } = this.target();
+        if (version === null) throw new HostedSaveRefused(0, null);
+        const named = isEditedAsDocx(name) ? name : `${name}${path.slice(path.lastIndexOf('.'))}`;
+        const copyPath = `${folder ?? path.slice(0, path.lastIndexOf('/'))}/${named}`;
+        this.saving.set(true);
+        try {
+            const res = await firstValueFrom(this.ddocs.copy(
+                copyPath, path, version, this.ddocSectionsToSend(this.asSent().html), this.ddocFootnotesToSend(),
+            ));
+            const said = [...pictureLines(0, res?.droppedPictures ?? 0), ...((res?.unknownFormats ?? []).length > 0 ? [FORMATS_NOT_SAVED] : [])];
+
+            return { path: res?.path ?? copyPath, said };
+        } catch (err: unknown) {
+            const status = err instanceof HttpErrorResponse ? err.status : 0;
+            const gone = declaredTypeOf(err) === ORIGINAL_GONE;
+            throw new HostedSaveRefused(status === 404 && !gone ? 0 : status, refusalWords(err));
+        } finally {
+            this.saving.set(false);
         }
     }
 
