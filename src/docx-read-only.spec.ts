@@ -2,7 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { vi } from 'vitest';
 import type { Mock } from 'vitest';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
-import { NO_ERRORS_SCHEMA, signal, type Signal, type WritableSignal } from '@angular/core';
+import { Directive, inject, input, NO_ERRORS_SCHEMA, type OnInit, signal, type Signal, TemplateRef, ViewContainerRef, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { DialogRef, DIALOG_DATA } from '@angular/cdk/dialog';
 import { NgxsModule, Store } from '@ngxs/store';
@@ -16,6 +16,19 @@ import { DtmplEditorDialogComponent } from './dtmpl-editor-dialog.component';
 import { DDOC_DOCUMENT_MIME } from './ddoc-document.service';
 import { DocumentPageSizeService } from './document-page-size.service';
 import { DocumentPreviewService } from './document-preview.service';
+
+/** Stands for the editor's tabs: draws what is put on one, and says on which. */
+@Directive({ selector: 'ng-template[cmsEditorTool]', standalone: true })
+class ToolOnATabDirective implements OnInit {
+    readonly tab = input.required<string>({ alias: 'cmsEditorTool' });
+    private readonly place = inject(ViewContainerRef);
+    private readonly template = inject<TemplateRef<unknown>>(TemplateRef);
+    ngOnInit(): void {
+        const view = this.place.createEmbeddedView(this.template);
+        view.detectChanges();
+        for (const node of view.rootNodes) if (node instanceof HTMLElement) node.dataset['tab'] = this.tab();
+    }
+}
 
 const PATH = '/docs/Desserts.docx';
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -51,7 +64,7 @@ describe('DtmplEditorDialogComponent -- a .docx the server opens read-only', () 
                 { provide: DocumentPreviewService, useValue: {} },
             ],
         });
-        TestBed.overrideComponent(DtmplEditorDialogComponent, { set: { imports: [NgTemplateOutlet], schemas: [NO_ERRORS_SCHEMA] } });
+        TestBed.overrideComponent(DtmplEditorDialogComponent, { set: { imports: [NgTemplateOutlet, ToolOnATabDirective], schemas: [NO_ERRORS_SCHEMA] } });
         TestBed.inject(Store).reset({ appConfig: { loaded: true, config: { manifest: {} } } });
         http = TestBed.inject(HttpTestingController);
         const fixture = TestBed.createComponent(DtmplEditorDialogComponent);
@@ -90,9 +103,9 @@ describe('DtmplEditorDialogComponent -- a .docx the server opens read-only', () 
         const f = open(null, true, [], false, offer);
         expect(el(f).querySelector('.dtmpl-editor-dialog__header')).toBeNull();
         const commands = offer.mock.calls[0]![0] as Signal<readonly HostedCommand[]>;
-        expect(commands().map(c => [c.place, c.label])).toEqual([
-            ['more', 'Footnotes'], ['more', 'Page setup'],
-        ]);
+        expect(commands(), 'edited, its tools stand on the tabs').toEqual([]);
+        host!.readOnly.set(true);
+        expect(commands().map(c => [c.place, c.label])).toEqual([['more', 'Footnotes']]);
         commands().find(c => c.id === 'footnotes')!.run();
         expect(commands().find(c => c.id === 'footnotes')!.label).toBe('Hide footnotes');
     });
@@ -102,10 +115,30 @@ describe('DtmplEditorDialogComponent -- a .docx the server opens read-only', () 
         const f = open(null, true, [], false, offer, '/docs/Offer.ddoc');
         const commands = offer.mock.calls[0]![0] as Signal<readonly HostedCommand[]>;
         expect(commands().map(c => [c.place, c.label])).toEqual([
-            ['download', 'Download as Word'], ['download', 'Download as PDF'], ['more', 'Footnotes'], ['more', 'Page setup'],
+            ['download', 'Download as Word'], ['download', 'Download as PDF'],
         ]);
         f.componentInstance.downloading.set(true);
         expect(commands()[0]!.disabledReason).toBe('The file is being prepared.');
+    });
+
+    it('puts the paper on Layout and the footnotes on View while the document is edited, and has no strip under it', () => {
+        const f = open(null, true, [], false, vi.fn());
+        const dialog = f.componentInstance as unknown as Record<'ddocPage' | 'ddocPaper', WritableSignal<unknown>>;
+        dialog.ddocPaper.set({ sizes: [{ value: 'a4', label: 'A4' }], orientations: [{ value: 'portrait', label: 'Portrait' }], margins: [{ value: 'normal', label: 'Normal' }] });
+        dialog.ddocPage.set({ widthTwips: 11906, heightTwips: 16838, orientation: 'portrait', preset: 'a4', marginPreset: 'normal', margins: { top: 1440, right: 1440, bottom: 1440, left: 1440 } });
+        f.detectChanges();
+        const tools = (): string[] => Array.from(el(f).querySelectorAll<HTMLElement>('[data-tab]')).map(t => `${t.dataset['tab']} ${t.dataset['test']}`);
+        expect(tools()).toEqual(['layout page-size', 'layout page-orientation', 'layout page-margins', 'view document-footnotes']);
+        expect(el(f).querySelector('.dtmpl-editor-dialog__footer')).toBeNull();
+        expect(el(f).querySelector('app-ddoc-footnotes-panel')).toBeNull();
+        el(f).querySelector<HTMLElement>('[data-test="document-footnotes"]')!.click();
+        f.detectChanges();
+        expect(el(f).querySelector('app-ddoc-footnotes-panel')).not.toBeNull();
+
+        host!.readOnly.set(true);
+        f.detectChanges();
+        expect(tools(), 'read, it is not changed').toEqual([]);
+        expect(el(f).querySelector('.dtmpl-editor-dialog__footer')).toBeNull();
     });
 
     /** What the editor offers to do with the document beside saving it, and what a refused save says and asks for. */

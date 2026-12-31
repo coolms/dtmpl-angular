@@ -14,13 +14,12 @@ import {
 import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { CdkConnectedOverlay, CdkOverlayOrigin, type ConnectedPosition } from '@angular/cdk/overlay';
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { Store } from '@ngxs/store';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject, catchError, debounceTime, firstValueFrom, map, of, switchMap } from 'rxjs';
 import { AuthoringContextDto, AuthoringContextService, CmsContextFrameComponent, ConfirmDialogService, NativeDialogService, ToastService, VfsWriteAccessService, UnsavedChangesService, VfsNodeDto } from '@coolms/ui-angular';
-import { CoolmsEditorComponent, type KeptRemoveRequest, type PageGeometry, type PlaceInText } from '@coolms/editor-angular';
+import { CmsEditorToolDirective, CoolmsEditorComponent, type KeptRemoveRequest, type PageGeometry, type PlaceInText } from '@coolms/editor-angular';
 import { CmsSplitButtonComponent, EDITOR_HOST, EDITOR_PLACES, HostedSaveRefused, type EditorPlaceWidth, type HostedCommand, type HostedCopy } from '@coolms/ui-angular';
 import {
     DDOC_CUSTOM_SIZE,
@@ -55,7 +54,7 @@ import { firstTimePlaced, placedLine } from './placed-things';
 import { SectionPlaces, type DdocSectionSent } from './section-places';
 import { HiddenFromVisitorsFile, hiddenFromVisitorsMessage, hiddenFromVisitorsOf } from './hidden-from-visitors';
 import {
-    AppConfigState, CmsLoaderComponent, FloatingMenus, declaredTypeOf, ErrorHandlerService, refusalWords,
+    AppConfigState, CmsLoaderComponent, declaredTypeOf, ErrorHandlerService, refusalWords,
 } from '@coolms/core-angular';
 
 /** Narrower than this many pixels, the window is a phone's. */
@@ -88,35 +87,14 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = [ORIGINAL_GONE, '/errors/docume
     standalone: true,
     changeDetection: ChangeDetectionStrategy.OnPush,
     imports: [
-        CoolmsEditorComponent, CmsContextFrameComponent, PdfViewerComponent, FormsModule,
-        CmsLoaderComponent, DdocFootnotesPanelComponent, NgTemplateOutlet, CdkConnectedOverlay, CdkOverlayOrigin, CmsSplitButtonComponent,
+        CmsEditorToolDirective, CoolmsEditorComponent, CmsContextFrameComponent, PdfViewerComponent, FormsModule,
+        CmsLoaderComponent, DdocFootnotesPanelComponent, NgTemplateOutlet, CmsSplitButtonComponent,
     ],
     template: `
         <div class="dtmpl-editor-dialog" [class.dtmpl-editor-dialog--fullscreen]="fullscreen()"
              [class.dtmpl-editor-dialog--hosted]="host !== null"
              [class.dtmpl-editor-dialog--narrow]="narrow()"
              [attr.inert]="host !== null && saving() ? '' : null">
-            @if (narrow()) {
-            <!-- Page setup of a narrow screen opens here: at the top, at the end. -->
-            <span class="dtmpl-editor-dialog__options-origin" cdkOverlayOrigin #optionsOrigin="cdkOverlayOrigin"></span>
-            <ng-template cdkConnectedOverlay
-                         [cdkConnectedOverlayOrigin]="optionsOrigin"
-                         [cdkConnectedOverlayOpen]="optionsOpen()"
-                         [cdkConnectedOverlayPositions]="optionsPositions"
-                         [cdkConnectedOverlayPush]="true"
-                         [cdkConnectedOverlayViewportMargin]="8"
-                         [cdkConnectedOverlayHasBackdrop]="true"
-                         cdkConnectedOverlayBackdropClass="cdk-overlay-transparent-backdrop"
-                         (backdropClick)="optionsOpen.set(false)"
-                         (detach)="optionsOpen.set(false)"
-                         (overlayKeydown)="onOptionsKey($event)">
-                <div class="dtmpl-editor-dialog__options" role="group" aria-label="Page setup" data-test="page-setup-panel">
-                    <ng-container *ngTemplateOutlet="paper" />
-                </div>
-            </ng-template>
-
-            }
-
             <!-- In a host page that draws the commands in its own bar there is no row here. -->
             @if (ownHeader) {
             <div class="dtmpl-editor-dialog__header">
@@ -259,18 +237,83 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = [ORIGINAL_GONE, '/errors/docume
                             [paragraphStyles]="paragraphStyles()"
                             [defaultTabStop]="defaultTabStop()"
                             [documentDefaults]="documentDefaults()"
-                            [readOnly]="(host?.readOnly() ?? false) || readOnlyReason() !== null"
+                            [readOnly]="reading()"
                             [contentAdapter]="isDdoc() ? null : textAdapter">
-                            @if (!narrow() && sheet() !== null) {
-                                <span cmsEditorView><ng-container *ngTemplateOutlet="sideBySide" /></span>
+                            <!-- On the editor's tabs: the paper on Layout, what is seen beside the text on View. Read mode has no
+                                 tabs, and the view stands beside the zoom there. -->
+                            @if (reading() && !narrow() && sheet() !== null) {
+                                <span cmsEditorView><ng-container [ngTemplateOutlet]="sideBySide" /></span>
+                            }
+                            @if (!reading()) {
+                                @if (isDdoc() && ddocPage()) {
+                                    <ng-template cmsEditorTool="layout">
+                                        <select class="cms-tool-field" data-test="page-size" aria-label="Page size"
+                                                [title]="'Page size. ' + paperLabel() + '. Applies to the whole document.'"
+                                                [ngModel]="ddocSize()" (ngModelChange)="onDdocSize($event)">
+                                            @for (o of ddocPaper()?.sizes ?? []; track o.value) { <option [value]="o.value">{{ o.label }}</option> }
+                                        </select>
+                                    </ng-template>
+                                    <ng-template cmsEditorTool="layout">
+                                        <select class="cms-tool-field" data-test="page-orientation" aria-label="Orientation" title="Orientation"
+                                                [ngModel]="ddocOrientation()" (ngModelChange)="onDdocOrientation($event)">
+                                            @for (o of ddocPaper()?.orientations ?? []; track o.value) { <option [value]="o.value">{{ o.label }}</option> }
+                                        </select>
+                                    </ng-template>
+                                    <ng-template cmsEditorTool="layout">
+                                        <select class="cms-tool-field" data-test="page-margins" aria-label="Margins" title="Margins"
+                                                [ngModel]="ddocMargins()" (ngModelChange)="onDdocMargins($event)">
+                                            <!-- Only while the margins are nobody's preset: left in the list it would undo nothing. -->
+                                            @if ('' === ddocMargins()) { <option value="">Custom margins</option> }
+                                            @for (o of ddocPaper()?.margins ?? []; track o.value) { <option [value]="o.value">{{ o.label }} margins</option> }
+                                        </select>
+                                    </ng-template>
+                                    <!-- The sections are not all on one paper, and the lists above describe the first; the next
+                                         choice makes them alike, so it is said before. -->
+                                    @if (ddocPaperMixed()) {
+                                        <ng-template cmsEditorTool="layout">
+                                            <span class="dtmpl-editor-dialog__status"
+                                                  title="This document's sections are on different paper. Choosing here puts them all on one.">Mixed</span>
+                                        </ng-template>
+                                    }
+                                }
+                                @if (!isDdoc() && hasPaper()) {
+                                    <ng-template cmsEditorTool="layout">
+                                        <select class="cms-tool-field" data-test="page-size" aria-label="Page size" title="Page size"
+                                                [disabled]="paperSaving()" [ngModel]="pageSize()"
+                                                (ngModelChange)="onPaperChange($event, pageOrientation())">
+                                            <option value="">Default page size</option>
+                                            @for (o of pageSizeOptions(); track o.value) { <option [value]="o.value">{{ o.label }}</option> }
+                                        </select>
+                                    </ng-template>
+                                    <ng-template cmsEditorTool="layout">
+                                        <select class="cms-tool-field" data-test="page-orientation" aria-label="Orientation" title="Orientation"
+                                                [disabled]="paperSaving()" [ngModel]="pageOrientation()"
+                                                (ngModelChange)="onPaperChange(pageSize(), $event)">
+                                            <option value="">As the size defines</option>
+                                            @for (o of orientationOptions(); track o.value) { <option [value]="o.value">{{ o.label }}</option> }
+                                        </select>
+                                    </ng-template>
+                                }
+                                @if (isDdoc()) {
+                                    <ng-template cmsEditorTool="view">
+                                        <button type="button" class="cms-tool cms-tool--words" data-test="document-footnotes"
+                                                [attr.aria-pressed]="notesShown()" title="Show the footnotes under the text"
+                                                (click)="toggleNotes()">
+                                            <i class="bi bi-card-text" aria-hidden="true"></i>{{ footnotesLabel() }}
+                                        </button>
+                                    </ng-template>
+                                }
+                                @if (!narrow() && hasExits()) {
+                                    <ng-template cmsEditorTool="view"><ng-container [ngTemplateOutlet]="sideBySide" /></ng-template>
+                                }
                             }
                         </coolms-editor>
                         <!-- Only a .ddoc has anywhere to keep a note's BODY: a
                              .dtmpl is a fragment of flow HTML with no map to
                              put one in. The insert button is gated to the same
                              surface for the same reason. -->
-                        <!-- The footnotes only where there are some, or where the person opened them (Footnotes, in the menu). -->
-                        @if (isDdoc() && (notesOpen() || (!narrow() && noteCount() > 0))) {
+                        <!-- The footnotes where there are some, or as the person asked (Footnotes, on View). -->
+                        @if (isDdoc() && notesShown()) {
                             <app-ddoc-footnotes-panel
                                 [footnotes]="ddocFootnotes()"
                                 [referenced]="referencedNotes()"
@@ -313,109 +356,24 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = [ORIGINAL_GONE, '/errors/docume
                 }
             </div>
 
-            <!-- Beside the zoom of a paged document; a file without pages has no zoom and shows it in the bar below. -->
+            <!-- On View; in Read mode beside the zoom, and for a file without pages in the bar below. -->
             <ng-template #sideBySide>
                 @if (hasExits()) {
-                <button type="button" class="cms-btn cms-btn-sm" data-test="document-side-by-side"
-                        [class.cms-btn-primary]="preview()" [attr.aria-pressed]="preview()"
+                <button type="button" class="cms-tool cms-tool--words" data-test="document-side-by-side"
+                        [attr.aria-pressed]="preview()"
                         [title]="previewTitle()" [attr.aria-label]="previewTitle()"
                         (click)="preview.set(!preview())">
-                    <i class="bi bi-layout-split" aria-hidden="true"></i>
+                    <i class="bi bi-layout-split" aria-hidden="true"></i>Preview
                 </button>
                 }
             </ng-template>
 
-            <ng-template #paper>
-                <!-- Paper lives in the status bar, the way a word processor
-                     shows it: it describes the document rather than acting on
-                     it, so it does not belong among the toolbar's verbs. Only
-                     for documents and templates - a page has no paper. -->
-                <!--  A .ddoc carries its paper INSIDE the file, which is the
-                     whole reason the format exists, so the controls that patch
-                     a Node's extras have nothing to act on here. These write
-                     the FILE instead, on the next save, and every option they
-                     show arrives from the server with its twips attached - the
-                     browser converts no preset name into a measurement.
-                     Applies to the whole document, the way Word's Page Setup
-                     defaults to it. -->
-                @if (isDdoc() && ddocPage()) {
-                    <div class="dtmpl-editor-dialog__paper"
-                         [title]="paperLabel() + '. Applies to the whole document.'">
-                        <label class="dtmpl-editor-dialog__paper-label" for="ddoc-page-size">Page</label>
-                        <select id="ddoc-page-size"
-                                class="cms-select cms-select-sm"
-                                [ngModel]="ddocSize()"
-                                (ngModelChange)="onDdocSize($event)">
-                            @for (o of ddocPaper()?.sizes ?? []; track o.value) {
-                                <option [value]="o.value">{{ o.label }}</option>
-                            }
-                        </select>
-                        <select class="cms-select cms-select-sm"
-                                aria-label="Orientation"
-                                [ngModel]="ddocOrientation()"
-                                (ngModelChange)="onDdocOrientation($event)">
-                            @for (o of ddocPaper()?.orientations ?? []; track o.value) {
-                                <option [value]="o.value">{{ o.label }}</option>
-                            }
-                        </select>
-                        <select class="cms-select cms-select-sm"
-                                aria-label="Margins"
-                                [ngModel]="ddocMargins()"
-                                (ngModelChange)="onDdocMargins($event)">
-                            <!-- Only while the margins ARE nobody's preset. An
-                                 empty entry left permanently in the list is a
-                                 choice that undoes nothing. -->
-                            @if ('' === ddocMargins()) {
-                                <option value="">Custom margins</option>
-                            }
-                            @for (o of ddocPaper()?.margins ?? []; track o.value) {
-                                <option [value]="o.value">{{ o.label }} margins</option>
-                            }
-                        </select>
-                        <!-- The sections do not all share one paper, and these
-                             selects describe the first. Said out loud, because
-                             the next choice makes them uniform. -->
-                        @if (ddocPaperMixed()) {
-                            <span class="dtmpl-editor-dialog__status"
-                                  title="This document's sections are on different paper. Choosing here puts them all on one.">Mixed</span>
-                        }
-                    </div>
-                }
-                @if (!isDdoc() && documentPreview() && paperPath()) {
-                    <div class="dtmpl-editor-dialog__paper">
-                        <label class="dtmpl-editor-dialog__paper-label" for="dtmpl-page-size">Page</label>
-                        <select id="dtmpl-page-size"
-                                class="cms-select cms-select-sm"
-                                [disabled]="paperSaving()"
-                                [ngModel]="pageSize()"
-                                (ngModelChange)="onPaperChange($event, pageOrientation())">
-                            <option value="">Default</option>
-                            @for (o of pageSizeOptions(); track o.value) {
-                                <option [value]="o.value">{{ o.label }}</option>
-                            }
-                        </select>
-                        <select class="cms-select cms-select-sm"
-                                aria-label="Orientation"
-                                [disabled]="paperSaving()"
-                                [ngModel]="pageOrientation()"
-                                (ngModelChange)="onPaperChange(pageSize(), $event)">
-                            <option value="">As the size defines</option>
-                            @for (o of orientationOptions(); track o.value) {
-                                <option [value]="o.value">{{ o.label }}</option>
-                            }
-                        </select>
-                    </div>
-                }
-            </ng-template>
-
-            <div class="dtmpl-editor-dialog__footer" [class.dtmpl-editor-dialog__footer--empty]="narrow() && host !== null && !loading()">
+            <!-- Only where this window saves, or where a file without pages is read and has its view nowhere else. -->
+            @if (host === null || (reading() && !narrow() && !loading() && sheet() === null && hasExits())) {
+            <div class="dtmpl-editor-dialog__footer">
                 <span class="dtmpl-editor-dialog__status">{{ statusText() }}</span>
-
-                @if (!narrow()) {
-                    <ng-container *ngTemplateOutlet="paper" />
-                    @if (sheet() === null && !loading()) {
-                        <ng-container *ngTemplateOutlet="sideBySide" />
-                    }
+                @if (reading() && !narrow() && !loading() && sheet() === null) {
+                    <ng-container [ngTemplateOutlet]="sideBySide" />
                 }
 
                 @if (host === null) {
@@ -440,6 +398,7 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = [ORIGINAL_GONE, '/errors/docume
                 </div>
                 }
             </div>
+            }
         </div>
     `,
     styles: [`
@@ -462,7 +421,6 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = [ORIGINAL_GONE, '/errors/docume
         /* The host's bar names the file. */
         .dtmpl-editor-dialog--hosted .dtmpl-editor-dialog__title { display: none; }
         .dtmpl-editor-dialog--hosted .dtmpl-editor-dialog__actions { margin-left: auto; }
-        .dtmpl-editor-dialog__options-origin { position: absolute; top: 0; right: 8px; width: 1px; height: 1px; }
         .dtmpl-editor-dialog--fullscreen {
             width: 100vw; height: 100vh;
             border-radius: 0;
@@ -567,6 +525,12 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = [ORIGINAL_GONE, '/errors/docume
         :host ::ng-deep .dtmpl-editor-dialog__body--split .cms-editor__toolbar {
             grid-column: 1 / -1; grid-row: 1;
         }
+        /* Tools on tabs are two rows without a box around them: loose in the
+         * grid, the names and the tools took a column each. */
+        :host ::ng-deep .dtmpl-editor-dialog__body--split cms-toolbar-tabs {
+            display: block; min-width: 0;
+            grid-column: 1 / -1; grid-row: 1;
+        }
         :host ::ng-deep .dtmpl-editor-dialog__body--split .cms-editor__mount {
             grid-column: 1; grid-row: 2;
             min-height: 0; overflow: auto;
@@ -593,20 +557,8 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = [ORIGINAL_GONE, '/errors/docume
         .dtmpl-editor-dialog__pane--preview cms-pdf-viewer {
             flex: 1; min-height: 0; display: block;
         }
-        /* Page setup, status-bar style. Sits between the status text
-         * and the action buttons; the auto right margin keeps it left-aligned
-         * next to the status rather than drifting toward Save.
+        /* The window's own footer: what is being said of the file, and its buttons.
          * NO BACKTICKS IN HERE: this is a JS template literal. */
-        .dtmpl-editor-dialog__paper {
-            display: flex; align-items: center; gap: 6px;
-            margin-right: auto; margin-left: 16px;
-        }
-        .dtmpl-editor-dialog__paper-label {
-            font-size: .8125rem; color: var(--cms-text-muted); margin: 0;
-        }
-        .dtmpl-editor-dialog__paper .cms-select {
-            font-size: .8125rem; padding: 2px 6px; height: auto; width: auto;
-        }
         .dtmpl-editor-dialog__footer {
             display: flex; align-items: center; justify-content: space-between;
             padding: 8px 16px;
@@ -614,21 +566,8 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = [ORIGINAL_GONE, '/errors/docume
             flex-shrink: 0;
             font-size: .8125rem;
         }
-        /* A phone: nothing at the bottom when the host's bar saves. */
-        .dtmpl-editor-dialog__footer--empty { display: none; }
         .dtmpl-editor-dialog--narrow .dtmpl-editor-dialog__header { padding: 4px 8px; }
         .dtmpl-editor-dialog--narrow .dtmpl-editor-dialog__actions .cms-btn { min-width: 40px; min-height: 40px; justify-content: center; }
-        .dtmpl-editor-dialog__options {
-            display: flex; flex-direction: column; gap: 8px;
-            box-sizing: border-box; width: 280px; max-width: calc(100vw - 16px);
-            max-height: 60vh; overflow-y: auto; padding: 12px;
-            color: var(--cms-text); background: var(--cms-surface);
-            border: 1px solid var(--cms-border); border-radius: var(--cms-radius);
-            box-shadow: var(--cms-shadow-lg);
-        }
-        .dtmpl-editor-dialog__options .cms-btn { min-height: 40px; }
-        .dtmpl-editor-dialog__options .dtmpl-editor-dialog__paper { flex-direction: column; align-items: stretch; margin: 0; }
-        .dtmpl-editor-dialog__options .dtmpl-editor-dialog__paper .cms-select { min-height: 40px; font-size: 1rem; }
         .dtmpl-editor-dialog__dirty { color: var(--cms-warning-text); font-size: .75rem; }
         .dtmpl-editor-dialog__readonly {
             display: inline-flex; align-items: center; gap: 4px;
@@ -808,6 +747,8 @@ export class DtmplEditorDialogComponent {
     readonly formatsLine = FORMATS_NOT_SAVED;
     /** Why the server opens this file read-only (floating objects it cannot yet keep through a save), or null. */
     readonly readOnlyReason = signal<string | null>(null);
+    /** The document is read, not edited: asked for by its page, or because it cannot be edited here. */
+    protected readonly reading = computed<boolean>(() => (this.host?.readOnly() ?? false) || this.readOnlyReason() !== null);
     /** The file's own paragraph styles, for the editor's style list; none for a file that names none. */
     readonly paragraphStyles = signal<readonly OfferedParagraphStyle[]>([]);
     /** The Word file's default tab interval in twips, for the editor's tabs past the last stop; null for Word's own. */
@@ -821,46 +762,34 @@ export class DtmplEditorDialogComponent {
 
     /** The window as wide as a phone: what stands at the bottom is in a menu. */
     readonly narrow = signal(false);
-    protected readonly optionsOpen = signal(false);
     /** This window draws its own header: it is a dialog, or its host page draws no commands. */
     protected readonly ownHeader = this.host?.offer === undefined;
-    /** The notes shown on a phone, asked for in the menu. */
-    readonly notesOpen = signal(false);
+    /** Whether the person asked for the footnotes or put them away; null until then. */
+    readonly notesOpen = signal<boolean | null>(null);
+    /** The footnotes under the text: as the person has them, and until then where there are some, on a screen with room. */
+    protected readonly notesShown = computed<boolean>(() => this.notesOpen() ?? (!this.narrow() && this.noteCount() > 0));
+    protected readonly footnotesLabel = computed(() => this.noteCount() > 0 ? `Footnotes (${this.noteCount()})` : 'Footnotes');
+    protected toggleNotes(): void { this.notesOpen.set(!this.notesShown()); }
     protected readonly noteCount = computed(() => Object.keys(this.ddocFootnotes()).length);
     protected readonly hasPaper = computed(() => this.documentPreview() && this.paperPath() !== '');
-    protected readonly optionsPositions: ConnectedPosition[] = [
-        { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top', offsetY: 4 },
-        { originX: 'end', originY: 'top', overlayX: 'end', overlayY: 'bottom', offsetY: -4 },
-    ];
     private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
-    protected readonly releaseOptions = inject(FloatingMenus).track(() => this.optionsOpen(), () => this.optionsOpen.set(false));
 
     protected readonly downloads = computed(() => this.commands().filter(c => c.place === 'download'));
     /** What can be done with the file beside editing it: a host page draws these in its bar, this window in its own. */
     protected readonly commands = computed((): readonly HostedCommand[] => {
         const waiting = this.downloading() ? 'The file is being prepared.' : null;
-        const count = this.noteCount();
         return [
             ...(this.documentPreview() && this.hasExits() ? [
                 { id: 'download-docx', label: 'Download as Word', place: 'download' as const, disabledReason: waiting, run: () => this.downloadAs('docx') },
                 { id: 'download-pdf', label: 'Download as PDF', place: 'download' as const, disabledReason: waiting, run: () => this.downloadAs('pdf') },
             ] : []),
-            ...(this.isDdoc() ? [{
-                id: 'footnotes', label: this.notesOpen() ? 'Hide footnotes' : count > 0 ? `Footnotes (${count})` : 'Footnotes',
-                place: 'more' as const, run: () => this.notesOpen.update(open => !open),
-            }] : []),
-            ...(this.isDdoc() || this.hasPaper() ? [{ id: 'page-setup', label: 'Page setup', place: 'more' as const, run: () => this.optionsOpen.set(true) }] : []),
+            // While the document is edited they stand on View.
+            ...(this.isDdoc() && this.reading() ? [{ id: 'footnotes', label: this.notesShown() ? 'Hide footnotes' : this.footnotesLabel(), place: 'more' as const, run: () => this.toggleNotes() }] : []),
         ];
     });
 
     protected runCommand(id: string): void {
         this.commands().find(c => c.id === id)?.run();
-    }
-
-    protected onOptionsKey(event: KeyboardEvent): void {
-        if (event.key !== 'Escape') return;
-        event.preventDefault();
-        this.optionsOpen.set(false);
     }
 
     /** Follows the window's own width: a dialog, a page, and a phone turned on its side. */
@@ -1067,17 +996,19 @@ export class DtmplEditorDialogComponent {
         this.loadSheet();
         this.wireDocumentPreview();
 
-        // Fetch the theme context once, the first time the preview is opened -
-        // an editor nobody previews should not pay for it. The service
-        // caches, so reopening is free. Document templates never take this
-        // path: their preview is the PDF, and the theme has nothing to say
-        // about it.
+        // Every opening of the preview shows the text as it stands: a closed
+        // one is fed no edits. The theme context is fetched once, the first
+        // time - an editor nobody previews should not pay for it - and
+        // whatever is answered: a site without a theme answers none. Document
+        // templates never take this path: their preview is the PDF, and the
+        // theme has nothing to say about it.
+        let asked = false;
         effect(() => {
-            if (!this.preview() || this.documentPreview() || null !== this.context().themeSlug) {
-                return;
-            }
+            if (!this.preview() || this.documentPreview()) return;
             untracked(() => {
                 this.previewHtml.set(this.editorContent());
+                if (asked) return;
+                asked = true;
                 this.authoringContext.get().pipe(takeUntilDestroyed(this.destroyRef))
                     .subscribe(ctx => this.context.set(ctx));
             });
