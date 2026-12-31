@@ -20,8 +20,8 @@ import { Store } from '@ngxs/store';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject, catchError, debounceTime, firstValueFrom, map, of, switchMap } from 'rxjs';
 import { AuthoringContextDto, AuthoringContextService, CmsContextFrameComponent, ConfirmDialogService, NativeDialogService, ToastService, VfsWriteAccessService, UnsavedChangesService, VfsNodeDto } from '@coolms/ui-angular';
-import { CoolmsEditorComponent, type KeptRemoveRequest, type PageGeometry } from '@coolms/editor-angular';
-import { CmsSplitButtonComponent, EDITOR_HOST, HostedSaveRefused, type HostedCommand, type HostedCopy } from '@coolms/ui-angular';
+import { CoolmsEditorComponent, type KeptRemoveRequest, type PageGeometry, type PlaceInText } from '@coolms/editor-angular';
+import { CmsSplitButtonComponent, EDITOR_HOST, EDITOR_PLACES, HostedSaveRefused, type EditorPlaceWidth, type HostedCommand, type HostedCopy } from '@coolms/ui-angular';
 import {
     DDOC_CUSTOM_SIZE,
     DDOC_DOCUMENT_MIME,
@@ -253,6 +253,8 @@ const NO_COPY_FROM_ORIGINAL: readonly string[] = [ORIGINAL_GONE, '/errors/docume
                             (contentChange)="onContentChange($event)"
                             (keptRemoveRequested)="onKeptRemove($event)"
                             (picturesLeftOut)="picturesNotPutIn.set($any($event))"
+                            [openAt]="placeBefore()"
+                            (placeChange)="onPlaceChange($any($event))"
                             [preserveDocumentFormatting]="isDdoc()"
                             [paragraphStyles]="paragraphStyles()"
                             [defaultTabStop]="defaultTabStop()"
@@ -1017,8 +1019,35 @@ export class DtmplEditorDialogComponent {
     /** Editor -> DOCX render feed. Debounced and switch-mapped below. */
     private readonly docFeed$ = new Subject<string>();
 
+    // Where the person was in a Word file: kept by the application for them and the file, never in the file.
+    private readonly places = this.address !== null || isEditedAsDocx(this.data.node.path) ? inject(EDITOR_PLACES, { optional: true }) : null;
+    /** Where they left it; null until it is known, and where nothing is. */
+    protected readonly placeBefore = signal<PlaceInText | null>(null);
+
+    /** Asked for beside the content: at the opening once it shows how wide the window is, and by Reload, where the person has gone on. */
+    private askForPlace(): void {
+        this.placeBefore.set(null);
+        if (this.hasPlace()) void this.places?.before<PlaceInText>(this.node.id, this.placeWidth()).then(place => this.placeBefore.set(place));
+    }
+
+    /** Not once a copy is edited in place of the file opened: only that file's id is known here. */
+    private hasPlace(): boolean {
+        return this.target().path === this.node.path;
+    }
+
+    protected onPlaceChange(place: PlaceInText): void {
+        if (this.hasPlace()) this.places?.now(this.node.id, this.placeWidth(), place);
+    }
+
+    private placeWidth(): EditorPlaceWidth {
+        const width = this.element.nativeElement.querySelector('.dtmpl-editor-dialog')?.clientWidth ?? 0;
+
+        return width < NARROW_PX ? 'narrow' : 'wide';
+    }
+
     constructor() {
         this.followWidth();
+        afterNextRender(() => this.askForPlace());
         this.host?.offer?.(this.commands);
         // Said when the file is edited, not while it is only read, and the first time alone.
         effect(() => {
@@ -1792,6 +1821,7 @@ export class DtmplEditorDialogComponent {
             this.notice.set(null);
             this.dirty.set(false);
             this.loading.set(true);
+            this.askForPlace();
             this.loadContent();
         };
         if (!this.dirty()) {

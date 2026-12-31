@@ -12,6 +12,9 @@ yet; entries are written in the same commit as the work they describe.
 - **A Word file whose save was refused can be saved as a copy from the page it is drawn in** (`HostedEditor.copy`): the edits on
   the screen as a new file beside it, or in the folder the page names, over the version opened. The page offered Reload alone,
   which gives the edits up. None is offered once the file is deleted, since the copy is made from it.
+- **A Word file opens where the person left it**: the line at the top, how far it was scrolled across and the zoom, for reading as
+  for editing, on a phone and in a wide window each its own. Where the application remembers places (`EDITOR_PLACES`); it is
+  kept for the person and never in the file. A `.dtmpl` has no such place.
 - **A Word file can be read and saved at an address its page names** (`EditorHost.address`), for a file somebody shared,
   which has no path among the person's own. No copy is offered of one, since there is no place beside it; the page can
   ask for the file with the changes made in it.
