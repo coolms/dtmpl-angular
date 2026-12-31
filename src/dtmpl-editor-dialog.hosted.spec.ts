@@ -8,8 +8,8 @@ import { NgxsModule, Store } from '@ngxs/store';
 import { of } from 'rxjs';
 import { AppConfigState, ErrorHandlerService } from '@coolms/core-angular';
 import {
-    AuthoringContextService, ConfirmDialogService, EDITOR_HOST, HostedSaveRefused, NativeDialogService, ToastService,
-    UnsavedChangesService, VfsWriteAccessService, type HostedEditor, type HostedFileAddress,
+    AuthoringContextService, ConfirmDialogService, EDITOR_HOST, EDITOR_PLACES, HostedSaveRefused, NativeDialogService, ToastService,
+    UnsavedChangesService, VfsWriteAccessService, type HostedEditor, type HostedFileAddress, type TextPlace,
 } from '@coolms/ui-angular';
 import type { ContentAdapter } from '@coolms/editor-angular';
 import { DTMPL_CONTENT_ADAPTER } from './dtmpl-content-adapter';
@@ -32,8 +32,10 @@ describe('DtmplEditorDialogComponent -- drawn in a host page', () => {
     let request: Mock;
     /** What the host gives for the widgets of a template: most hosts nothing. */
     let translation: ContentAdapter | null;
+    let places: { before: Mock; now: Mock };
 
     beforeEach(() => {
+        places = { before: vi.fn(() => Promise.resolve(null)), now: vi.fn() };
         translation = null;
         host = { readOnly: signal(false), changed: vi.fn(), refused: vi.fn(), register: vi.fn() };
         writable = signal(true);
@@ -44,6 +46,7 @@ describe('DtmplEditorDialogComponent -- drawn in a host page', () => {
                 { provide: DIALOG_DATA, useValue: { node: { id: 'n1', path: PATH, name: 'en.dtmpl', mimeType: 'text/x-dtmpl', permissions: { write: true } } } },
                 { provide: EDITOR_HOST, useValue: host },
                 { provide: DTMPL_CONTENT_ADAPTER, useFactory: () => translation },
+                { provide: EDITOR_PLACES, useFactory: () => places },
                 { provide: NativeDialogService, useValue: { input: () => Promise.resolve(null) } },
                 { provide: ConfirmDialogService, useValue: { confirmDiscard: () => of(true) } },
                 { provide: ToastService, useValue: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } },
@@ -203,6 +206,12 @@ describe('DtmplEditorDialogComponent -- drawn in a host page', () => {
         expect(adapter?.toStorage(text)).toBe(text);
     });
 
+    it('asks for no place in a template, and tells none', () => {
+        const fixture = open();
+        (fixture.nativeElement as HTMLElement).querySelector('coolms-editor')!.dispatchEvent(new Event('placeChange'));
+        expect([places.before, places.now].map(one => one.mock.calls.length)).toEqual([0, 0]);
+    });
+
     it('gives the editor the translation of the host where it has one', () => {
         const own: ContentAdapter = { toEditor: (stored) => `to ${stored}`, toStorage: (html) => `from ${html}` };
         translation = own;
@@ -224,10 +233,12 @@ describe('DtmplEditorDialogComponent -- a Word file whose page names its address
     let http: HttpTestingController;
     let host: { readOnly: WritableSignal<boolean>; changed: Mock; refused: Mock; register: Mock; address?: HostedFileAddress };
     let request: Mock;
+    let places: { before: Mock; now: Mock };
 
-    function open(address: HostedFileAddress | undefined, path: string) {
+    function open(address: HostedFileAddress | undefined, path: string, place: TextPlace | null = null, width = 900) {
         host = { readOnly: signal(false), changed: vi.fn(), refused: vi.fn(), register: vi.fn(), ...(address ? { address } : {}) };
         request = vi.fn(() => of(false));
+        places = { before: vi.fn(() => Promise.resolve(place)), now: vi.fn() };
         TestBed.configureTestingModule({
             imports: [HttpClientTestingModule, DtmplEditorDialogComponent, NgxsModule.forRoot([AppConfigState])],
             providers: [
@@ -243,16 +254,72 @@ describe('DtmplEditorDialogComponent -- a Word file whose page names its address
                 { provide: AuthoringContextService, useValue: { get: () => of({ themeSlug: null, css: [], js: [], contentMaxWidth: null }) } },
                 { provide: DocumentPageSizeService, useValue: {} },
                 { provide: DocumentPreviewService, useValue: {} },
+                { provide: EDITOR_PLACES, useFactory: () => places },
             ],
         });
         TestBed.overrideComponent(DtmplEditorDialogComponent, { set: { imports: [], schemas: [NO_ERRORS_SCHEMA] } });
         http = TestBed.inject(HttpTestingController);
         const fixture = TestBed.createComponent(DtmplEditorDialogComponent);
+        (fixture.nativeElement as HTMLElement).style.width = `${width}px`;
         fixture.detectChanges();
         return fixture;
     }
     const given = (): HostedEditor => host.register.mock.calls[0]![0] as HostedEditor;
     afterEach(() => http.verify());
+    /** The editor as this window draws it: what it is given, and what it tells. */
+    const editorOf = (fixture: ReturnType<typeof open>): HTMLElement & { openAt?: TextPlace | null } =>
+        (fixture.nativeElement as HTMLElement).querySelector('coolms-editor')!;
+
+    it('hands the editor the place the person left the file at, and tells where they are, by the id of the file and the width', async () => {
+        const place: TextPlace = { block: 12, into: 40, left: 0, zoom: 'fit' };
+        for (const [address, path, width, said] of [[ADDRESS, ID, 900, 'wide'], [undefined, '/docs/Offer.docx', 390, 'narrow']] as const) {
+            const fixture = open(address, path, place, width);
+            expect(places.before.mock.calls, 'asked before the content is there').toEqual([['n1', said]]);
+            http.expectOne(r => r.method === 'GET').flush(READ);
+            await Promise.resolve();
+            fixture.detectChanges();
+            expect(editorOf(fixture).openAt).toEqual(place);
+            expect(places.now).not.toHaveBeenCalled();
+
+            editorOf(fixture).dispatchEvent(Object.assign(new Event('placeChange'), { block: 14 }));
+            expect(places.now.mock.calls.map(([file, wide, at]) => [file, wide, at.block])).toEqual([['n1', said, 14]]);
+            expect(host.changed, 'and it is no change of the file').not.toHaveBeenCalled();
+
+            // Save as a copy: the editor goes on in the copy, whose id is not known here.
+            fixture.componentInstance.target.set({ path: '/docs/Offer (copy).docx', version: 'c1' });
+            editorOf(fixture).dispatchEvent(Object.assign(new Event('placeChange'), { block: 20 }));
+            expect(places.now).toHaveBeenCalledTimes(1);
+            fixture.destroy();
+            TestBed.resetTestingModule();
+        }
+    });
+
+    it('asks for the place again by Reload, and hands the editor the one the person was at', async () => {
+        const fixture = open(undefined, '/docs/Offer.docx', { block: 12, into: 40, left: 0, zoom: 'fit' });
+        const answered = async (): Promise<void> => {
+            http.expectOne(r => r.method === 'GET').flush(READ);
+            await new Promise(done => setTimeout(done));
+            fixture.detectChanges();
+        };
+        await answered();
+        const first = editorOf(fixture);
+        expect(first.openAt?.block).toBe(12);
+
+        places.before.mockResolvedValue({ block: 90, into: 7, left: 0, zoom: 100 });
+        fixture.componentInstance.reload();
+        fixture.detectChanges();
+        await answered();
+        expect(editorOf(fixture) === first, 'the editor is another one').toBe(false);
+        expect(editorOf(fixture).openAt?.block).toBe(90);
+
+        // A copy is edited by now: the place asked for by the id of the file opened is not the copy's.
+        fixture.componentInstance.target.set({ path: '/docs/Offer (copy).docx', version: 'c1' });
+        fixture.componentInstance.reload();
+        fixture.detectChanges();
+        await answered();
+        expect(places.before).toHaveBeenCalledTimes(2);
+        expect(editorOf(fixture).openAt).toBeNull();
+    });
 
     it('reads and saves it there, asks for no elevation, and offers no copy and no download', async () => {
         const fixture = open(ADDRESS, ID);
