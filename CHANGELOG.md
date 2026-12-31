@@ -9,6 +9,12 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
+- **The paper of a document stands on the editor's Layout tab** (its size, its orientation and its margins), and its
+  footnotes and preview on View. The strip under the page that held them is gone, and so is the Page setup window of a
+  phone, which has the same tabs. Read mode has no tabs: the preview stands beside the zoom there and the footnotes in the
+  page's menu. The footnotes can be put away in a document that has some.
+- **A preview that is opened again shows the text as it stands**, also what was typed while it was closed; it showed the text
+  of before until the next key. The look of the site is asked for once, also on a site without a theme.
 - **A Word file whose save was refused can be saved as a copy from the page it is drawn in** (`HostedEditor.copy`): the edits on
   the screen as a new file beside it, or in the folder the page names, over the version opened. The page offered Reload alone,
   which gives the edits up. None is offered once the file is deleted, since the copy is made from it.

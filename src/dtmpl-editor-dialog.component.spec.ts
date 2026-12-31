@@ -151,6 +151,47 @@ describe('DtmplEditorDialogComponent -- saves over the version it read', () => {
         expect(editor.nativeElement.querySelector('.dtmpl-editor-dialog__status').textContent.trim()).toBe('');
     });
 
+    it('shows the text as it stands at every opening of the preview, and asks for the theme once, also where there is none', () => {
+        const editor = open();
+        serve();
+        editor.detectChanges();
+        const asked = vi.spyOn(TestBed.inject(AuthoringContextService), 'get');
+        const preview = (shown: boolean): string => {
+            editor.componentInstance.preview.set(shown);
+            editor.detectChanges();
+            return editor.componentInstance.previewHtml();
+        };
+        expect(preview(true)).toContain('opening text');
+        preview(false);
+        edit(editor, '<p>typed while it was closed</p>');
+        expect(editor.componentInstance.previewHtml(), 'a closed one is fed nothing').toContain('opening text');
+        expect(preview(true)).toBe('<p>typed while it was closed</p>');
+        expect(asked).toHaveBeenCalledTimes(1);
+    });
+
+    it('gives the tools the whole width with the preview beside the text, on tabs as in one row', () => {
+        const editor = open();
+        serve();
+        editor.componentInstance.preview.set(true);
+        editor.detectChanges();
+        const root = editor.nativeElement as HTMLElement, body = root.querySelector<HTMLElement>('.dtmpl-editor-dialog__body--split')!;
+        root.style.cssText = 'display: block; width: 1200px; height: 700px';
+        // Stand-ins for the parts of the editor, with the one style of the tabs that counts here.
+        const parts = {
+            row: '<div class="cms-editor__toolbar" style="height: 36px"></div>',
+            tabs: '<style>cms-toolbar-tabs { display: contents; }</style><cms-toolbar-tabs><div class="names" style="height: 28px"></div><div class="tools" style="height: 36px"></div></cms-toolbar-tabs>',
+        };
+        for (const [kind, tools] of Object.entries(parts)) {
+            root.querySelector('coolms-editor')!.innerHTML = `<div class="cms-editor">${tools}<div class="cms-editor__mount"></div></div>`;
+            const box = (part: string): DOMRect => root.querySelector(part)!.getBoundingClientRect(), whole = body.getBoundingClientRect();
+            for (const part of kind === 'row' ? ['.cms-editor__toolbar'] : ['.names', '.tools']) {
+                expect([box(part).left, box(part).right], part).toEqual([whole.left, whole.right]);
+            }
+            const foot = box(kind === 'row' ? '.cms-editor__toolbar' : '.tools').bottom;
+            expect([box('.cms-editor__mount').top, box('.dtmpl-editor-dialog__pane--preview').top], kind).toEqual([foot, foot]);
+        }
+    });
+
     it('saves naming the version it read, and the next save names the version that save answered', () => {
         const editor = open();
         serve();
@@ -590,7 +631,7 @@ describe('DtmplEditorDialogComponent -- a .ddoc saves over the version it read',
         return (fixture.nativeElement.querySelector('.dtmpl-editor-dialog__notice')?.textContent ?? '').replace(/\s+/g, ' ').trim();
     }
 
-    it('shows the footnotes only where the document has some, or once they are opened from the menu', () => {
+    it('shows the footnotes where the document has some, until the person says otherwise', () => {
         const doc = open();
         serve();
         doc.detectChanges();
@@ -599,10 +640,13 @@ describe('DtmplEditorDialogComponent -- a .ddoc saves over the version it read',
         doc.componentInstance.notesOpen.set(true);
         doc.detectChanges();
         expect(panel()).not.toBeNull();
-        doc.componentInstance.notesOpen.set(false);
+        doc.componentInstance.notesOpen.set(null);
         doc.componentInstance.ddocFootnotes.set({ '1': 'A note.' });
         doc.detectChanges();
         expect(panel()).not.toBeNull();
+        doc.componentInstance.notesOpen.set(false);
+        doc.detectChanges();
+        expect(panel(), 'put away, they stay away').toBeNull();
     });
 
     it('says which pictures did not come in and which a save or a copy left out, until that is read', async () => {
