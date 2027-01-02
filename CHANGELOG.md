@@ -9,6 +9,8 @@ yet; entries are written in the same commit as the work they describe.
 
 ## Unreleased
 
+- **A paragraph stays with the next one, and its lines on one page, where its style in the file says so**: the editor is told
+  which styles do. A heading of such a file could stand alone at the foot of a page.
 - **The paper of a document stands on the editor's Layout tab** (its size, its orientation and its margins), and its
   footnotes and preview on View. The strip under the page that held them is gone, and so is the Page setup window of a
   phone, which has the same tabs. Read mode has no tabs: the preview stands beside the zoom there and the footnotes in the

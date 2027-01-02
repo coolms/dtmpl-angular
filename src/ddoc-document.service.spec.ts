@@ -297,6 +297,18 @@ describe("a Word file's paragraph styles", () => {
         ]);
     });
 
+    it('hands on which styles keep a paragraph with the next one, and its lines on one page, with or without a look', () => {
+        expect(paragraphStylesOf({ paragraphStyles: [
+            { id: 'Heading2', name: 'heading 2', keepNext: true },
+            { id: 'Quote', name: 'Quote', keepNext: false, keepLines: true },
+            { id: 'Odd', name: 'Odd', keepNext: 1 as unknown as boolean, keepLines: 'yes' as unknown as boolean },
+        ] })).toEqual([
+            { id: 'Heading2', name: 'heading 2', keepNext: true },
+            { id: 'Quote', name: 'Quote', keepLines: true },
+            { id: 'Odd', name: 'Odd' },
+        ]);
+    });
+
     it('hands on how a paragraph of a style looks, whole or not at all', () => {
         const inherited = { fontFamily: { ascii: 'Arial', cs: null }, fontSize: 24, color: null, bold: true, italic: false };
         const look = { inherited, shownSpacing: 'before:240 after:120 line:240:auto', shownIndent: 'left:720', shownAlign: 'center', shownContextual: true };

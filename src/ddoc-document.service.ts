@@ -143,6 +143,9 @@ export interface DocxParagraphStyle {
     readonly shownAlign?: string;
     /** Whether it drops its space beside a neighbour of its own style. */
     readonly shownContextual?: boolean;
+    /** Whether such a paragraph stays on one page with the next one, and whether its lines stay on one page. */
+    readonly keepNext?: boolean;
+    readonly keepLines?: boolean;
 }
 
 /** A style as the editor takes it: what the read says of it, less what was not understood. */
@@ -165,6 +168,9 @@ export function paragraphStylesOf(read: Partial<DocxRead>): OfferedParagraphStyl
             ...(s.inUse === true ? { inUse: true } : {}),
             // The editor reads the tokens and drops one it does not know; anything but text is no stops at all.
             ...(typeof s.tabs === 'string' && s.tabs.trim() !== '' ? { tabs: s.tabs } : {}),
+            // Said only where it is so, and of no weight for the look: it goes on by itself.
+            ...(s.keepNext === true ? { keepNext: true } : {}),
+            ...(s.keepLines === true ? { keepLines: true } : {}),
             ...lookOf(s),
         }));
 }
